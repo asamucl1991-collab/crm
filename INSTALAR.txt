@@ -1,0 +1,27 @@
+CRM KANBAN PARA EL TELÉFONO — cómo ponerlo en tu Android (solo se hace una vez)
+
+PARTE 1 · Subir la app a internet (GitHub Pages, gratis)
+1. Entrá a https://github.com y creá una cuenta gratuita (si ya tenés, iniciá sesión).
+2. Arriba a la derecha tocá "+" → "New repository".
+   - Repository name: crm
+   - Dejalo en "Public".
+   - Tocá "Create repository".
+3. En la página que aparece, tocá el enlace "uploading an existing file".
+4. Descomprimí el .zip de la app en tu PC. Arrastrá TODO su contenido (los archivos y la carpeta "icons") a la ventana de GitHub.
+   Importante: arrastrá el contenido, no la carpeta de afuera.
+5. Abajo tocá "Commit changes" y esperá a que termine de subir.
+6. Arriba tocá "Settings" → en el menú izquierdo "Pages".
+   - En "Branch" elegí "main" y la carpeta "/ (root)". Tocá "Save".
+7. Esperá 1 o 2 minutos y recargá esa página: arriba aparece la dirección de tu app, algo como
+   https://TUUSUARIO.github.io/crm/
+
+PARTE 2 · Instalarla en el teléfono
+1. En el Chrome del Android abrí esa dirección.
+2. Tocá el menú ⋮ (arriba a la derecha) → "Instalar app" (o "Agregar a la pantalla principal").
+3. Abrí el ícono "CRM" que quedó junto a tus otras apps.
+4. Entrá con el mismo correo y contraseña de Firebase que usás en la extensión.
+
+NOTAS
+- Los datos aparecen cuando la PC ya sincronizó (extensión → Ajustes → Teléfono → Conectar).
+- Si el teléfono muestra un error al entrar que menciona permisos o la clave, avisame.
+- Para actualizar la app más adelante: subí los archivos nuevos al mismo repositorio (Add file → Upload files).
