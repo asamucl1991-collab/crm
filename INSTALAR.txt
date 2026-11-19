@@ -25,3 +25,13 @@ NOTAS
 - Los datos aparecen cuando la PC ya sincronizó (extensión → Ajustes → Teléfono → Conectar).
 - Si el teléfono muestra un error al entrar que menciona permisos o la clave, avisame.
 - Para actualizar la app más adelante: subí los archivos nuevos al mismo repositorio (Add file → Upload files).
+
+ACTUALIZACIÓN v3 (18/11/2026)
+- El buscador ahora encuentra por número en formato local: 0981 433 641, 981 433 o +595 981 433 641.
+- Para actualizar: en tu repositorio de GitHub tocá "Add file" → "Upload files", arrastrá app.js, logic.js y sw.js, y tocá "Commit changes".
+  En el teléfono cerrá la app y volvé a abrirla (si no cambia, abrila dos veces).
+
+ACTUALIZACIÓN v4 (19/11/2026)
+- El teléfono ya no muestra los leads que sacaste con «Quitar» en la computadora (usa la misma regla que la extensión).
+- Para actualizar: en tu repositorio de GitHub, "Add file" → "Upload files", arrastrá logic.js y sw.js (solo esos dos cambiaron) y "Commit changes".
+  En el teléfono cerrá la app y abrila dos veces para que tome la versión nueva.

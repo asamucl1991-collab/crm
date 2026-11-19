@@ -192,7 +192,7 @@
     now = now || Date.now();
     const stageIds = new Set(S.stages.map(s => s.id));
     const stageOf = l => stageIds.has(l.stageId) ? l.stageId : (S.stages[0] && S.stages[0].id);
-    const all = Object.values(S.leads || {});
+    const all = Object.values(S.leads || {}).filter(l => !l.ignored);
     const leads = source && source !== 'all' ? all.filter(l => srcOf(l) === source) : all;
 
     // consultas nuevas (los chats que ya estaban al instalar no cuentan, salvo que les pongas la fecha de entrada)
@@ -215,7 +215,7 @@
 
     // embudo: cuántos leads entraron a cada etapa en el período (cada lead cuenta una vez por etapa)
     const funnel = S.stages.map(s => {
-      const ent = leads.filter(l => (l.hist || []).some(e => e.s === s.id && inR(e.at, r)));
+      const ent = leads.filter(l => (l.hist || []).some(e => e.s === s.id && inR(e.at, r) && !(e.c && l.initial)));   // el alta de un chat viejo no cuenta como entrada
       const here = leads.filter(l => stageOf(l) === s.id);
       return { id: s.id, name: s.name, color: s.color, entered: ent.length, ads: ent.filter(l => srcOf(l) === 'ads').length, now: here.length, nowAds: here.filter(l => srcOf(l) === 'ads').length };
     });
@@ -328,8 +328,109 @@
     delete S.leads[dropName];
     return true;
   }
+  // ---------- buscador: nombre o número (acepta 0981…, 981…, +595 981…) ----------
+  const digitsOnly = s => String(s == null ? '' : s).replace(/\D/g, '');
+  function phoneVariants(q) {
+    const d = digitsOnly(q);
+    if (!d) return [];
+    const out = new Set([d]);
+    if (d[0] === '0') { out.add(d.slice(1)); out.add('595' + d.slice(1)); }
+    if (d.startsWith('595') && d.length > 5) out.add(d.slice(3));
+    return [...out].filter(x => x.length >= 3);
+  }
+  function matchLead(l, q) {
+    const t = String(q || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!t) return true;
+    if (String(l.name || '').toLowerCase().includes(t)) return true;
+    if (!/^[+\d\s().\-]+$/.test(t)) return false;            // tiene letras: solo se busca por nombre
+    const hay = [l.name, l.phone].map(digitsOnly).filter(x => x.length >= 6);
+    return phoneVariants(t).some(v => hay.some(x => x.includes(v)));
+  }
+
+  // ---------- consultas nuevas ----------
+  // La fecha de entrada puesta a mano en la ficha queda a las 12:00 en punto.
+  const isManualDate = ts => { if (typeof ts !== 'number') return false; const d = new Date(ts); return d.getHours() === 12 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0; };
+  // Vencimiento que le puso el CRM al seguimiento automático de un chat nuevo (aparecido arriba de la lista).
+  function autoDueFor(created, days, hour) {
+    const d = new Date(created); d.setDate(d.getDate() + (days || 0)); d.setHours(hour == null ? 9 : hour, 0, 0, 0);
+    if (d.getTime() <= created) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+  // v0.17: los chats viejos que el CRM fue encontrando al bajar por la lista se contaban como consultas nuevas.
+  // Quedan como "ya existían" salvo: fecha de entrada puesta a mano, o que hayan llegado como chat nuevo (con su seguimiento automático).
+  function migrateNew17(S) {
+    let n = 0;
+    const st = S.settings || {};
+    Object.values(S.leads || {}).forEach(l => {
+      if (!l || l.initial || typeof l.created !== 'number') return;
+      if (isManualDate(l.created) || l.manualNew) return;
+      const f0 = (l.followups || [])[0];
+      if (f0 && !f0.prevNote && f0.due === autoDueFor(l.created, st.days, st.hour)) return;
+      l.initial = true; l.wasNew = l.created; n++;
+    });
+    return n;
+  }
+  // Leads del tablero por origen (lo mismo que se ve en el tablero con el filtro de origen)
+  function sourceCounts(S) {
+    const c = { none: 0, total: 0 };
+    Object.values(S.leads || {}).forEach(l => { if (l.ignored) return; const k = srcOf(l); c[k] = (c[k] || 0) + 1; c.total++; });
+    return c;
+  }
   // Nombres que parecen un número de teléfono (candidatos a ser el mismo contacto después de guardarlo).
   const looksLikePhone = n => /^[+\d][\d\s()\-.]{6,}$/.test(String(n).trim());
+
+  // ---------- sugerencias de Claude ----------
+  // "[14:58, 16/11/2026]" o "[2:58 p. m., 16/11/2026]" (atributo data-pre-plain-text de WhatsApp Web) -> milisegundos, 0 si no se entiende
+  function parseWaStamp(pre) {
+    const m = /\[\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*(?:([ap])\.?\s*m\.?)?\s*,\s*(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\s*\]/i.exec(String(pre || ''));
+    if (!m) return 0;
+    let hh = +m[1]; const mi = +m[2], ap = (m[3] || '').toLowerCase();
+    if (ap === 'p' && hh < 12) hh += 12; if (ap === 'a' && hh === 12) hh = 0;
+    let d = +m[4], mo = +m[5], y = +m[6]; if (y < 100) y += 2000;
+    if (mo > 12 && d <= 12) { const t = d; d = mo; mo = t; }   // formato mes/día
+    const t = new Date(y, mo - 1, d, hh, mi, 0, 0).getTime();
+    return isFinite(t) ? t : 0;
+  }
+  const DOWN = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const fdate = ts => { const d = new Date(ts); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
+  const ftime = ts => `${pad(new Date(ts).getHours())}:${pad(new Date(ts).getMinutes())}`;
+  const fdt = ts => `${fdate(ts)} ${ftime(ts)}`;
+
+  // Texto que se le pega a Claude. o: { name, phone, now, stage, stageDays, labels, origin, created, lastFU, nextFU, fields, outcome, notes, msgs, first, sinceTs, askCount, question }
+  function claudePrompt(o) {
+    const out = [];
+    const one = t => String(t || '').replace(/\s*\n\s*/g, ' ').trim();
+    out.push(`=== LEAD: ${o.name} | ${o.phone || 'teléfono no disponible'} ===`);
+    out.push(`Consulta: ${DOWN[new Date(o.now).getDay()]} ${fdt(o.now)}${o.first ? ' (primera consulta de este cliente)' : ` (consulta n.º ${(o.askCount || 0) + 1}; los mensajes nuevos desde la anterior están marcados)`}`);
+    out.push('', '--- DATOS DEL CRM ---');
+    out.push(`Etapa: ${o.stage || '—'}${o.stageDays != null ? ` (hace ${o.stageDays} día${o.stageDays === 1 ? '' : 's'} en esta etapa)` : ''}`);
+    out.push(`Modelo de interés: ${(o.labels || []).length ? o.labels.join(', ') : 'sin definir'}`);
+    out.push(`Origen: ${o.origin || 'sin marcar'}`);
+    out.push(`Primer contacto: ${o.created ? fdate(o.created) : 'sin fecha'}`);
+    (o.fields || []).filter(f => f.value).forEach(f => out.push(`${f.name}: ${f.value}`));
+    if (o.outcome) out.push(`Estado: ${o.outcome}`);
+    out.push(`Último seguimiento: ${o.lastFU ? fdate(o.lastFU.at) + (o.lastFU.note ? ' — ' + one(o.lastFU.note) : '') : 'ninguno todavía'}`);
+    out.push(`Próximo seguimiento: ${o.nextFU ? fdt(o.nextFU) : 'ninguno programado'}`);
+    const notes = (o.notes || []).slice(-15);
+    out.push(`Notas: ${notes.length ? '' : 'ninguna'}`.trim());
+    notes.forEach(n => out.push(`- ${n.at ? fdate(n.at) + ': ' : ''}${one(n.text)}`));
+    if (o.value) out.push(`Valor negociado: ${o.value}`);
+    const msgs = o.msgs || [];
+    out.push('', `--- CONVERSACIÓN DE WHATSAPP (${msgs.length === 1 ? 'último mensaje' : `últimos ${msgs.length} mensajes, del más viejo al más nuevo`}) ---`);
+    if (!msgs.length) out.push('(no pude leer mensajes del chat)');
+    let marked = false;
+    msgs.forEach(m => {
+      if (m.isNew && !marked) { marked = true; out.push(`--- desde acá, mensajes nuevos desde la última consulta${o.sinceTs ? ' (' + fdt(o.sinceTs) + ')' : ''} ---`); }
+      out.push(`${m.ts ? '[' + fdate(m.ts) + ' ' + ftime(m.ts) + '] ' : ''}${m.me ? 'YO' : 'CLIENTE'}: ${one(m.text)}`);
+    });
+    if (!o.first && msgs.length && !marked) out.push('(no hay mensajes nuevos desde la última consulta)');
+    out.push('', '--- PREGUNTA ---', o.question || '¿Cómo avanzo con este cliente?');
+    return out.join('\n');
+  }
+  const CLAUDE_CHAT = /^https:\/\/claude\.ai\/chat\/[0-9a-f-]{36}/i;
+  const isClaudeChat = u => CLAUDE_CHAT.test(String(u || '').trim());
+  const isClaudeProject = u => /^https:\/\/claude\.ai\/project\/[0-9a-f-]{36}/i.test(String(u || '').trim());
+  const cleanClaudeUrl = u => { const m = CLAUDE_CHAT.exec(String(u || '').trim()); return m ? m[0].toLowerCase() : ''; };
 
   // ---------- comparar con el período anterior ----------
   function rangePrev(r) {
@@ -380,7 +481,7 @@
     return out;
   }
 
-  const api = { sourcesOf, mergeLeads, looksLikePhone, rangePrev, deltaOf, digestFor, digestText, shouldDigest, postsaleReminders, rangeFor, computeSummary, todayItems, srcOf, backupName, buildBackup, validateBackup, summarize, shouldBackup, GRACE_MS, pad, ymd, sameDay, pendingOf, msgAction, collectDue, liveIds, monthGrid, itemsOnDay, daysWithItems, gcalUrl, suggestTime };
+  const api = { matchLead, phoneVariants, isManualDate, autoDueFor, migrateNew17, sourceCounts, parseWaStamp, claudePrompt, isClaudeChat, isClaudeProject, cleanClaudeUrl, sourcesOf, mergeLeads, looksLikePhone, rangePrev, deltaOf, digestFor, digestText, shouldDigest, postsaleReminders, rangeFor, computeSummary, todayItems, srcOf, backupName, buildBackup, validateBackup, summarize, shouldBackup, GRACE_MS, pad, ymd, sameDay, pendingOf, msgAction, collectDue, liveIds, monthGrid, itemsOnDay, daysWithItems, gcalUrl, suggestTime };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VWLogic = api;
 })(typeof self !== 'undefined' ? self : this);

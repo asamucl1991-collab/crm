@@ -44,7 +44,7 @@
   }
   const stageOf = l => S.stages.some(s => s.id === l.stageId) ? l.stageId : (S.stages[0] && S.stages[0].id);
   const pending = L.pendingOf;
-  const isOpen = l => !l.outcome;
+  const isOpen = l => !l.outcome && !l.ignored;
   const phoneOf = l => l.phone || (L.looksLikePhone(l.name) ? l.name : '');
   const waUrl = l => {
     let d = phoneOf(l).replace(/\D/g, '');
@@ -180,8 +180,8 @@
   }
   function viewBoard() {
     const q = ui.q.trim().toLowerCase();
-    const leads = Object.values(S.leads).filter(l => isOpen(l) && (!q || l.name.toLowerCase().includes(q) || (l.notes || []).some(n => (n.text || '').toLowerCase().includes(q))));
-    const box = h('div', {}, h('input', { class: 'search', type: 'search', placeholder: 'Buscar lead…', value: ui.q, oninput: e => { ui.q = e.target.value; const p = e.target.selectionStart; draw(); const n = document.querySelector('.search'); if (n) { n.focus(); n.setSelectionRange(p, p); } } }));
+    const leads = Object.values(S.leads).filter(l => isOpen(l) && (!q || L.matchLead(l, q) || (l.notes || []).some(n => (n.text || '').toLowerCase().includes(q))));
+    const box = h('div', {}, h('input', { class: 'search', type: 'search', placeholder: 'Buscar nombre o número…', value: ui.q, oninput: e => { ui.q = e.target.value; const p = e.target.selectionStart; draw(); const n = document.querySelector('.search'); if (n) { n.focus(); n.setSelectionRange(p, p); } } }));
     if (!S.stages.length) { box.append(h('div', { class: 'empty' }, 'Todavía no llegaron los datos. Abrí WhatsApp Web en la PC para sincronizar.')); return box; }
     box.append(h('div', { class: 'board' }, S.stages.map(s => {
       const ls = leads.filter(l => stageOf(l) === s.id).sort((a, b) => (b.stageAt || 0) - (a.stageAt || 0));
@@ -234,7 +234,7 @@
   }
   function sheetForm(fm) {
     const isMsg = fm.kind === 'message';
-    const names = Object.keys(S.leads).sort((a, b) => a.localeCompare(b, 'es'));
+    const names = Object.keys(S.leads).filter(n => !S.leads[n].ignored).sort((a, b) => a.localeCompare(b, 'es'));
     const sel = h('select', {}, names.map(n => h('option', { value: n, selected: n === fm.lead }, n)));
     const title = h('input', { type: 'text', placeholder: 'Ej.: Llamar por la cotización' });
     const text = h('textarea', { placeholder: 'Escribí el mensaje que se va a enviar…' });
