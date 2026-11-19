@@ -172,7 +172,28 @@
     return { pushed, pulled };
   }
 
-  const api = { FB, stable, hash, toHex, fromHex, cfgOf, docsOf, diffPush, applyDocs, signIn, ensureToken, commit, query, syncOnce };
+  // ---------- copia de seguridad para el teléfono ----------
+  // users/{uid}/backups/bk_meta  y  bk_0, bk_1…  (el texto de la copia partido en trozos que entran en un documento)
+  const BCOL = 'backups', BCH = 250000;
+  const bkName = (auth, id) => `projects/${FB.projectId}/databases/(default)/documents/users/${auth.uid}/${BCOL}/${id}`;
+  async function pushBackup(fetchFn, auth, text, info) {
+    const parts = []; for (let i = 0; i < text.length; i += BCH) parts.push(text.slice(i, i + BCH));
+    const at = Date.now();
+    const writes = parts.map((d, i) => ({ update: { name: bkName(auth, 'bk_' + i), fields: { i: { integerValue: String(i) }, at: { integerValue: String(at) }, d: { stringValue: d } } } }));
+    for (let i = 0; i < writes.length; i += 6) await post(fetchFn, DOCS + ':commit', { writes: writes.slice(i, i + 6) }, auth.idToken);
+    // el "meta" se escribe al final: si se corta a la mitad, el teléfono sigue viendo la copia anterior completa
+    await post(fetchFn, DOCS + ':commit', { writes: [{ update: { name: bkName(auth, 'bk_meta'), fields: { n: { integerValue: String(parts.length) }, at: { integerValue: String(at) }, len: { integerValue: String(text.length) }, leads: { integerValue: String((info && info.leads) || 0) } } } }] }, auth.idToken);
+    return { at, parts: parts.length };
+  }
+  async function getBackup(fetchFn, auth) {
+    const get = async id => { const r = await fetchFn(`${DOCS}/users/${auth.uid}/${BCOL}/${id}`, { headers: { Authorization: 'Bearer ' + auth.idToken } }); if (r.status === 404) return null; if (!r.ok) throw new Error('Error ' + r.status); return (await r.json()).fields || {}; };
+    const meta = await get('bk_meta'); if (!meta) return null;
+    const n = +(meta.n || {}).integerValue || 0, at = +(meta.at || {}).integerValue || 0, out = [];
+    for (let i = 0; i < n; i++) { const f = await get('bk_' + i); if (!f || +(f.at || {}).integerValue !== at) throw new Error('La copia en la nube está incompleta o se está actualizando. Probá de nuevo en un minuto.'); out.push((f.d || {}).stringValue || ''); }
+    return { at, text: out.join(''), leads: +(meta.leads || {}).integerValue || 0 };
+  }
+
+  const api = { FB, stable, hash, toHex, fromHex, cfgOf, docsOf, diffPush, applyDocs, signIn, ensureToken, commit, query, syncOnce, pushBackup, getBackup };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VWSync = api;
 })(typeof self !== 'undefined' ? self : this);

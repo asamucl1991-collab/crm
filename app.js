@@ -269,6 +269,20 @@
     return h('div', { class: 'login' }, h('h1', {}, 'CRM Kanban'), h('p', {}, 'Entrá con la cuenta de tu CRM.'), h('label', {}, 'Correo'), em, h('label', {}, 'Contraseña'), pw,
       h('div', { class: 'row' }, h('button', { class: 'btn pri', disabled: ui.login.busy, onclick: go }, ui.login.busy ? 'Entrando…' : 'Entrar')), h('div', { class: 'err' }, ui.login.err));
   }
+  // copia de seguridad enviada desde la computadora ("Enviar copia al teléfono"): se baja como archivo
+  async function downloadBackup() {
+    try {
+      toast('Buscando la copia…');
+      const a = await token(), b = await Y.getBackup(f, a);
+      if (!b) { toast('Todavía no enviaste ninguna copia desde la computadora.'); return; }
+      const d = new Date(b.at), p2 = n => String(n).padStart(2, '0');
+      const name = `CRM-copia-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.json`;
+      const url = URL.createObjectURL(new Blob([b.text], { type: 'application/json' }));
+      const aEl = document.createElement('a'); aEl.href = url; aEl.download = name; document.body.append(aEl); aEl.click(); aEl.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast(`Copia descargada (${b.leads} leads, del ${d.toLocaleDateString('es-PY')})`);
+    } catch (e) { toast('No se pudo bajar la copia: ' + (e.message || e)); }
+  }
   function logout(silent) {
     ['crm_auth', 'crm_S', 'crm_since', 'crm_q', 'crm_t', 'crm_ok'].forEach(LS.del);
     auth = null; S = blank(); since = 0; queue = []; docT = {}; ui.status = ''; ui.lastOk = 0; ui.loaded = false;
@@ -283,6 +297,7 @@
     root.append(
       h('div', { class: 'top' }, h('h1', {}, 'CRM'), h('button', { class: 'sync', style: 'background:none;border:0', onclick: () => { sync(); toast('Sincronizando…'); } },
         h('span', { class: 'dot ' + (ui.status === 'ok' ? '' : ui.status === 'err' ? 'err' : 'off') }), ui.status === 'err' ? (ui.err || 'Error') : (queue.length ? `${queue.length} sin subir · ` : '') + (ui.status === 'off' ? 'sin conexión · ' : '') + ago(ui.lastOk)),
+        h('button', { class: 'ib', title: 'Descargar la copia de seguridad (la que enviaste desde la computadora)', onclick: downloadBackup }, '⬇'),
         h('button', { class: 'ib', title: 'Salir', onclick: () => { if (confirm('¿Cerrar sesión en este teléfono?')) logout(); } }, '⎋')),
       h('div', { class: 'main' },
         'Notification' in window && Notification.permission === 'default' ? h('div', { class: 'banner' }, 'Activá los avisos para recibir alertas de seguimientos mientras la app está abierta. ', h('button', { class: 'btn sm', onclick: askNotif }, 'Activar')) : null,

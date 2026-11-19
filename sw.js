@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que abra al instante y también sin internet (los datos vienen de la nube).
-const CACHE = 'crm-v4';
+const CACHE = 'crm-v5';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'sync.js', 'logic.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
