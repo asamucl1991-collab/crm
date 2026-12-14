@@ -1,19 +1,27 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1a20">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1f3a">
+<title>FALVKOR</title>
+<meta name="description" content="Tus leads de FALVKOR en el teléfono: seguimientos, etapas, notas y Salesforce.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<title>CRM Kanban</title>
-<link rel="stylesheet" href="app.css">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="app"></div>
-<script src="sync.js"></script>
-<script src="logic.js"></script>
+<div id="phone">
+  <header class="top" id="hdr"></header>
+  <main id="main"><p class="empty">Cargando…</p></main>
+  <nav class="bot" id="nav"></nav>
+  <div class="sheetbg" id="bg"></div>
+  <div class="sheet" id="sheet"></div>
+  <div class="toast" id="toast"></div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>
