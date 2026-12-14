@@ -671,6 +671,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', () => soon(300));
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000);
 setInterval(paintSync, 30000);
+window.addEventListener('hashchange', () => { if (/(^|[#&])cid=/.test(location.hash)) location.reload(); });
 
 // ---------- arranque ----------
 (async () => {
