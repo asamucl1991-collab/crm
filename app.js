@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.2.2';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -470,7 +470,7 @@ function hoyCard({ l, w }) {
   const why = w === 'reply' ? `<span class="why reply">${ic('wa', 15)} Te escribió ${esc(rel(a.t * 1000))}</span>`
     : w === 'late' ? `<span class="why late">${ic('clock', 15)} Vencido ${esc(rel(p.due))}</span>` : `<span class="why">${ic('clock', 15)} Seguimiento de hoy ${esc(hm(p.due))}</span>`;
   const pic = show('car') ? `<span class="cartile">${carSvg(m, 58)}</span>` : `<span class="av" style="background:${esc(safeColor(s.color))}">${esc(ini(l.name))}</span>`;
-  const bub = w === 'reply' ? (a.lm ? `<div class="bub in"><small>Te escribió</small><span class="bt">${msgHtml(a.lm)}</span></div>` : '')
+  const bub = w === 'reply' ? (a.lm ? `<div class="bub rx"><small>Te escribió</small><span class="bt">${msgHtml(a.lm)}</span></div>` : '')
     : show('bubble') ? `<div class="bub out"><small>Mensaje sugerido</small><span class="bt">${msgHtml(draftOf(l))}</span></div>` : '';
   const noph = ph ? '' : `<div class="noph"><span>${ic('alert', 16)} Sin número de WhatsApp</span><button class="chip btn pri" data-setphone="${N}">Cargar número</button><button class="chip btn" data-quitask="${N}">No es cliente</button></div>`;
   const sec = [`<button class="ab" data-done="${N}">${ic('check')} Hecho</button>`,

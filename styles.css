@@ -182,7 +182,7 @@ html.big #phone{zoom:1.12}
 .bub{white-space:pre-line;font-size:15.5px;line-height:1.4;padding:10px 13px 11px;border-radius:16px;margin:12px 0 0;position:relative}
 .bub small{display:block;font-size:12px;font-weight:600;opacity:.7;margin-bottom:3px}
 .bub.out{background:light-dark(#d9fdd3,#144d37);color:light-dark(#0b2e1a,#e8fff0);border-top-right-radius:4px;margin-left:18px}
-.bub.in{background:var(--card2);border-top-left-radius:4px;margin-right:18px}
+.bub.rx{background:var(--card2);border-top-left-radius:4px;margin-right:18px}
 .btn.big{height:54px;font-size:17px;margin-top:12px;border-radius:16px;background:#12804A}
 .card.hoy .acts{margin-top:8px}
 .ab.adv{background:var(--prisoft);color:var(--pri)}
@@ -227,8 +227,17 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .row .tx span,.last,.lname,.note,.todo{overflow-wrap:anywhere}
 .bub{white-space:normal;overflow-wrap:anywhere;position:static}
 .bub .bt{display:block}
-.bub.in .bt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;overflow:hidden}
+.bub.rx .bt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;overflow:hidden}
 .noph{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;font-size:13.5px;color:var(--warn)}
 .noph>span{display:inline-flex;align-items:center;gap:5px;width:100%}
 h2 .allb{margin-left:6px;min-height:30px;padding:4px 10px;font:500 12.5px Inter,sans-serif}
 .btn.quitb{margin-top:16px;color:var(--mute);font-weight:500;font-size:14.5px}
+
+/* 1.2.2: el recuadro «Te escribió» crece con el texto; botones que se agrandan con la letra */
+.bub{height:auto;width:auto;border:0;box-sizing:border-box;max-width:calc(100% - 18px)}
+.bub .bt{line-height:1.4}
+.btn{height:auto;min-height:50px;padding:8px 14px;text-align:center;line-height:1.2}
+.btn.big{height:auto;min-height:54px}
+.ab{height:auto;min-height:44px;padding:6px 8px;text-align:center;line-height:1.2;min-width:0}
+.copyrow button,.banner button{height:auto;min-height:40px}
+.banner .nbtns button{height:auto;min-height:38px}
