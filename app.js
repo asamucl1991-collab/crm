@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -82,7 +82,16 @@ function openWa(n, text) {
     <button class="btn sec" data-wapick="std" style="margin-top:10px">${ic('wa')} WhatsApp normal</button></div>`);
 }
 function waNum(p) { let d = String(p || '').replace(/\D/g, ''); if (!d) return ''; if (d[0] === '0') d = '595' + d.slice(1); else if (d.length <= 9 && d[0] === '9') d = '595' + d; return d; }
-const waits = l => { const a = lastOf(l); return !l.outcome && !l.ignored && a.t && a.lme === false && Date.now() - a.t * 1000 < 30 * DAY; };
+// (1.2.1) columnas de perdidos y chats que no son clientes (p. ej. el aviso de «WhatsApp Business») no entran en Hoy
+const isLostStage = l => /perdid/i.test(SC(stageOf(l)).name || '');
+const notClientName = l => /^(whatsapp( business)?|meta ai|whatsapp web)$/i.test(String(l.name || '').trim());
+const offHoy = l => !l || l.ignored || l.outcome || isLostStage(l) || notClientName(l);
+// (1.2.1) cuándo lo diste por atendido: al tocar Hecho o al cerrar un seguimiento. Un mensaje del cliente anterior a eso ya no pide respuesta.
+const handledAt = l => Math.max(l.seenIn || 0, ...(l.followups || []).filter(f => f.done).map(f => f.doneAt || 0));
+const waits = l => { const a = lastOf(l); return !offHoy(l) && a.t && a.lme === false && Date.now() - a.t * 1000 < 30 * DAY && a.t * 1000 > handledAt(l); };
+// (1.2.1) si el «último mensaje» es una foto que llegó como código, mostrar «Foto»
+const msgTxt = v => { const s = String(v || ''), t = s.trim(); return /^(\/9j\/|iVBORw0K|R0lGOD|UklGR)/.test(t) || (t.length > 80 && /^[A-Za-z0-9+\/=]+$/.test(t)) ? 'Foto' : s; };
+const msgHtml = v => esc(msgTxt(v)).replace(/\n/g, '<br>');
 const isLate = l => { const p = pendingOf(l); return !!p && p.due < Date.now(); };
 const visible = () => Object.values(S.leads).filter(l => l && !l.ignored);
 
@@ -240,7 +249,7 @@ function setStage(l, id) { if (l.stageId === id) return; l.stageId = id; l.stage
 function toggleLabel(l, id) { l.labelIds = l.labelIds || []; if (l.labelIds.includes(id)) l.labelIds = l.labelIds.filter(x => x !== id); else { l.labelIds.push(id); (l.lhist = l.lhist || []).push({ id, at: Date.now() }); } }
 function complete(l, note, nextAt, nextNote) {
   const p = pendingOf(l); if (p) { p.done = true; p.doneAt = Date.now(); p.doneNote = note || ''; }
-  l.doneCount = (l.doneCount || 0) + 1;
+  l.doneCount = (l.doneCount || 0) + 1; l.seenIn = Date.now();
   l.followups = l.followups || [];
   if (nextAt) { l.noFollow = false; l.followups.push({ id: uid(), due: nextAt, note: nextNote || '', done: false, prevNote: note || '' }); }
   else { l.noFollow = true; }
@@ -440,7 +449,7 @@ function leadCard(l, acts) {
     <span style="flex:1">
       <span class="lname">${esc(l.name)}</span>
       <span class="meta">${out}${labs.length ? labs.slice(0, 2).map(x => `<span class="chip pri">${esc(x)}</span>`).join('') : ''}<span class="chip">${esc(srcName(srcOf(l)))}</span>${sfc}</span>
-      ${a.lm ? `<span class="last">${a.lme === false ? '<b>Te escribió ' + rel(a.t * 1000) + ':</b> ' : 'Vos, ' + rel(a.t * 1000) + ': '}${esc(a.lm)}</span>` : ''}
+      ${a.lm ? `<span class="last">${a.lme === false ? '<b>Te escribió ' + rel(a.t * 1000) + ':</b> ' : 'Vos, ' + rel(a.t * 1000) + ': '}${esc(msgTxt(a.lm))}</span>` : ''}
       ${p ? `<span class="next ${p.due < Date.now() ? 'late' : ''}">${ic('clock', 16)} ${p.due < Date.now() ? 'Atrasado · ' : ''}${esc(when(p.due))}${p.note ? ' · ' + esc(p.note) : ''}</span>` : (l.noFollow || l.outcome ? '' : '<span class="next">' + ic('clock', 16) + ' Sin seguimiento agendado</span>')}
     </span></button>
     ${acts ? `<div class="acts"><button class="ab wa" data-wa="${esc(l.name)}">${ic('wa')} WhatsApp</button><button class="ab" data-call="${esc(l.name)}">${ic('phone')} Llamar</button><button class="ab" data-done="${esc(l.name)}">${ic('check')} Hecho</button></div>` : ''}
@@ -450,24 +459,25 @@ function leadCard(l, acts) {
 const more = (list, render1) => list.slice(0, ui.n).map(render1).join('') + (list.length > ui.n ? `<button class="morebtn" data-more>Ver ${Math.min(60, list.length - ui.n)} más (quedan ${list.length - ui.n})</button>` : '');
 
 function hoyItems() {
-  const all = visible().filter(l => !l.outcome), seen = new Set(), out = [];
+  const all = visible().filter(l => !offHoy(l)), seen = new Set(), out = [];
   all.filter(waits).sort((a, b) => lastMs(b) - lastMs(a)).forEach(l => { seen.add(l.name); out.push({ l, w: 'reply' }); });
   all.filter(l => !seen.has(l.name) && pendingOf(l) && (isLate(l) || dayKey(pendingOf(l).due) === 0)).sort((a, b) => pendingOf(a).due - pendingOf(b).due).forEach(l => out.push({ l, w: isLate(l) ? 'late' : 'today' }));
   return out;
 }
 function hoyCard({ l, w }) {
   const m = modelOf(l), p = pendingOf(l), a = lastOf(l), s = SC(stageOf(l)), N = esc(l.name);
-  const sub = [m ? prettyModel(m.name) : '', s.name].filter(Boolean).join(' · ');
+  const ph = phoneOf(l), sub = [m ? prettyModel(m.name) : '', s.name, ph && ph !== l.name ? ph : ''].filter(Boolean).join(' · ');
   const why = w === 'reply' ? `<span class="why reply">${ic('wa', 15)} Te escribió ${esc(rel(a.t * 1000))}</span>`
     : w === 'late' ? `<span class="why late">${ic('clock', 15)} Vencido ${esc(rel(p.due))}</span>` : `<span class="why">${ic('clock', 15)} Seguimiento de hoy ${esc(hm(p.due))}</span>`;
   const pic = show('car') ? `<span class="cartile">${carSvg(m, 58)}</span>` : `<span class="av" style="background:${esc(safeColor(s.color))}">${esc(ini(l.name))}</span>`;
-  const bub = w === 'reply' ? (a.lm ? `<div class="bub in"><small>Te escribió</small>${esc(a.lm)}</div>` : '')
-    : show('bubble') ? `<div class="bub out"><small>Mensaje sugerido</small>${esc(draftOf(l))}</div>` : '';
-  const sec = [`<button class="ab" data-done="${N}">${ic('check')} Listo</button>`,
+  const bub = w === 'reply' ? (a.lm ? `<div class="bub in"><small>Te escribió</small><span class="bt">${msgHtml(a.lm)}</span></div>` : '')
+    : show('bubble') ? `<div class="bub out"><small>Mensaje sugerido</small><span class="bt">${msgHtml(draftOf(l))}</span></div>` : '';
+  const noph = ph ? '' : `<div class="noph"><span>${ic('alert', 16)} Sin número de WhatsApp</span><button class="chip btn pri" data-setphone="${N}">Cargar número</button><button class="chip btn" data-quitask="${N}">No es cliente</button></div>`;
+  const sec = [`<button class="ab" data-done="${N}">${ic('check')} Hecho</button>`,
     show('llamar') ? `<button class="ab" data-call="${N}">${ic('phone')} Llamar</button>` : '',
     w !== 'reply' && show('bubble') && show('otro') ? `<button class="ab" data-otro="${N}">${ic('sync')} Otro texto</button>` : ''].join('');
   return `<div class="card hoy"><button class="lead" data-open="${N}">${pic}<span style="flex:1"><span class="lname">${N}</span><span class="hsub">${esc(sub)}</span>${why}</span></button>
-    ${p && p.note && w !== 'reply' ? `<p class="todo">${ic('note', 15)} ${esc(p.note)}</p>` : ''}${bub}
+    ${p && p.note && w !== 'reply' ? `<p class="todo">${ic('note', 15)} ${esc(p.note)}</p>` : ''}${bub}${noph}
     <button class="btn win big" data-hoywa="${N}" data-mode="${w === 'reply' ? 'reply' : 'send'}">${ic('wa', 22)} ${w === 'reply' ? 'Responder' : 'Enviar por WhatsApp'}</button>
     <div class="acts">${sec}</div></div>`;
 }
@@ -482,18 +492,18 @@ function vHoy() {
     : `<div class="goal"><div class="gt"><span>Vendidos en ${esc(mes)}: <b>${sold}</b></span><span>Tu meta se pone en la compu, en Metas</span></div></div>`;
   const racha = show('racha') && st ? `<span class="streak">${ic('flame', 16)} Racha de ${st} día${st === 1 ? ' seguido' : 's seguidos'}</span>` : '';
   hdr(items.length ? `Hoy: ${items.length} para escribir` : 'Hoy: todo al día', esc(hi + (acct.name ? ', ' + acct.name : '')) + ' · ' + esc(fecha), meta + racha);
-  const all = visible(), withP = all.filter(l => pendingOf(l));
-  const today = withP.filter(l => dayKey(pendingOf(l).due) === 0 && !isLate(l)).length, lt = withP.filter(isLate).length, wt = all.filter(waits).length;
-  const k = show('kpis') ? ui.kf : '', list = k === 'late' ? items.filter(x => x.w === 'late') : k === 'wait' ? items.filter(x => x.w === 'reply') : items;
+  // (1.2.1) los contadores salen de la misma lista que se ve abajo
+  const today = items.filter(x => x.w === 'today').length, lt = items.filter(x => x.w === 'late').length, wt = items.filter(x => x.w === 'reply').length;
+  const k = show('kpis') ? ui.kf || '' : '', list = k === 'late' ? items.filter(x => x.w === 'late') : k === 'wait' ? items.filter(x => x.w === 'reply') : k === 'today' ? items.filter(x => x.w === 'today') : items;
   const rems = S.agenda.filter(a => a.status === 'todo' && a.kind !== 'message' && dayKey(a.due) <= 0).sort((a, b) => a.due - b.due);
   const vc = visCfg(), hl = heatLists();
   $('#main').innerHTML = installBanner() + errBanner()
     + (vc.note && file.docs ? `<div class="banner note">${ic('board')}<span>Ordené la pantalla y escondí algunos botones para que se vea más limpio. Los volvés a mostrar en Más → Botones visibles.</span><div class="nbtns"><button data-visopen>Elegir botones</button><button data-visall>Mostrar todos</button><button data-visok>Entendido</button></div></div>` : '')
     + (show('kpis') ? `<div class="kpis">
-    <button class="kpi ${k === '' ? 'on' : ''}" data-k=""><b>${today}</b><span>Para hoy</span></button>
+    <button class="kpi ${k === 'today' ? 'on' : ''}" data-k="today"><b>${today}</b><span>Para hoy</span></button>
     <button class="kpi late ${k === 'late' ? 'on' : ''}" data-k="late"><b>${lt}</b><span>Atrasados</span></button>
     <button class="kpi wait ${k === 'wait' ? 'on' : ''}" data-k="wait"><b>${wt}</b><span>Esperan tu respuesta</span></button></div>` : '')
-    + `<div class="sec">${list.length ? `<h2>${k === 'late' ? 'Atrasados' : k === 'wait' ? 'Esperan tu respuesta' : 'Para escribir hoy'}<small>${list.length}</small></h2>` : ''}
+    + `<div class="sec">${list.length ? `<h2>${k === 'late' ? 'Atrasados' : k === 'wait' ? 'Esperan tu respuesta' : k === 'today' ? 'Seguimientos de hoy' : 'Para escribir hoy'}${k ? '<button class="chip btn allb" data-k="" data-kall>Ver todos</button>' : ''}<small>${list.length}</small></h2>` : (k ? '<h2>Nada en este grupo<button class="chip btn allb" data-k="" data-kall>Ver todos</button></h2>' : '')}
     ${more(list, hoyCard) || `<div class="alldone">${carSvg(null, 120, 1)}<p>${file.docs ? 'Nada pendiente para hoy. Buen trabajo.' : 'Cargando tus leads…'}</p></div>`}
     ${rems.length && !k && show('rems') ? `<h2>Recordatorios<small>${rems.length}</small></h2><div class="card">${rems.slice(0, 8).map(agRow).join('')}</div>` : ''}
     ${file.docs && show('jefe') ? `<h2>Para tu jefe</h2><button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen para tu jefe</b><span>${!hl.c.saved && !hl.c.hot.length && !hl.c.warm.length ? 'Tocá para elegir qué columnas son calientes y tibias' : `${hl.hot.length} caliente${hl.hot.length === 1 ? '' : 's'} y ${hl.warm.length} tibio${hl.warm.length === 1 ? '' : 's'}, listo para mandar`}</span></span>${ic('share', 20)}</button>` : ''}</div>`;
@@ -693,7 +703,7 @@ function ficha(name) {
     <div class="sbody">
       <div class="card" style="margin-top:14px">
         <div class="row"><span class="ic" style="${p && p.due < Date.now() ? 'color:var(--late)' : ''}">${ic('clock')}</span><span class="tx"><b>${p ? (p.due < Date.now() ? 'Atrasado · ' : '') + esc(when(p.due)) : l.noFollow ? 'Seguimiento desactivado' : 'Sin seguimiento agendado'}</b><span>${p ? esc(p.note || 'Seguimiento') : 'Tocá Seguimiento para agendar'}</span></span>${p ? `<button class="chip btn pri" data-done="${esc(l.name)}">Hecho</button>` : ''}</div>
-        ${a.lm ? `<div class="row"><span class="ic">${ic('wa')}</span><span class="tx"><b>${a.lme === false ? 'Te escribió ' : 'Le escribiste '}${rel(a.t * 1000)}</b><span>${esc(a.lm)}</span></span></div>` : ''}
+        ${a.lm ? `<div class="row"><span class="ic">${ic('wa')}</span><span class="tx"><b>${a.lme === false ? 'Te escribió ' : 'Le escribiste '}${rel(a.t * 1000)}</b><span>${msgHtml(a.lm)}</span></span></div>` : ''}
         ${!ph ? `<div class="row"><span class="ic">${ic('phone')}</span><span class="tx"><b>Sin número</b><span>Cargalo para poder escribirle o llamarlo desde acá.</span></span><button class="chip btn pri" data-setphone="${esc(l.name)}">Cargar</button></div>` : ''}
       </div>
       <p class="lbl">Etapa</p><div class="pick">${pick('setst', stagesL().map(x => [x.id, x.name, x.color]), stageOf(l))}</div>
@@ -704,6 +714,7 @@ function ficha(name) {
       <p class="lbl">Notas</p>${allNotes.map(n => `<div class="note">${esc(n.text)}<small>${rel(n.at)}</small></div>`).join('') || '<p style="color:var(--mute);margin:0 0 8px">Sin notas todavía.</p>'}
       <textarea class="in" id="nt" placeholder="Escribí una nota"></textarea><button class="btn sec" data-savenote="${esc(l.name)}" style="margin:8px 0 0">Guardar nota</button>
       <p class="lbl">Cierre</p>${outc}
+      <button class="btn sec quitb" data-quitask="${esc(l.name)}">No es un cliente: sacarlo del tablero</button>
     </div>`, 1);
   if (keep) requestAnimationFrame(() => { const b = $('#sheet .sbody'); if (b) b.scrollTop = keep; });
 }
@@ -816,7 +827,10 @@ document.addEventListener('click', e => {
   if ('visallsheet' in d) { document.querySelectorAll('#sheet [data-vk]').forEach(x => { x.checked = true; }); return; }
   if ('vissave' in d) { const hide = []; document.querySelectorAll('#sheet [data-vk]').forEach(x => { if (!x.checked) hide.push(x.dataset.vk); }); setVis({ hide, note: false }); closeSheet(); render(); toast('Guardado'); return; }
   if ('theme' in d && b.closest('.pick')) { ls.set('fk_theme', d.theme); applyLook(); onlyOn(b); return; }
-  if ('k' in d && b.classList.contains('kpi')) { ui.kf = d.k; ui.n = 60; render(); return; }
+  if ('k' in d && (b.classList.contains('kpi') || 'kall' in d)) { ui.kf = ui.kf === d.k ? '' : d.k; ui.n = 60; render(); return; }
+  if (d.quitask) { const n = d.quitask; ui.target = n; openSheet(sheetHead('¿No es un cliente?', n) + `<p style="margin:10px 0 0">Lo saco del tablero y de Hoy. Sus datos no se borran y el chat de WhatsApp no se toca. Si te equivocaste, lo volvés a poner desde la compu, en la lista «Quitados».</p>
+    <button class="btn lose" style="margin-top:18px" data-quitok>Sacar del tablero</button><button class="btn sec" style="margin-top:10px" data-close>Cancelar</button></div>`); return; }
+  if ('quitok' in d) { const n = ui.target; touch(n, l => { if (!l.quit) l.quit = { reason: 'No es cliente', note: 'Desde el teléfono', at: Date.now() }; l.ignored = true; l.noFollow = true; l.followups = (l.followups || []).filter(f => f.done); }, 'Sacado del tablero'); closeSheet(); return; }
   if (d.st) { ui.stage = d.st; ui.q = ''; ui.n = 60; render(); return; }
   if (d.src) { ui.src = d.src; ui.n = 60; render(); return; }
   if ('wait' in d) { ui.wait = !ui.wait; ui.n = 60; render(); return; }
