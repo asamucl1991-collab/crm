@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.2.0';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -63,6 +63,24 @@ const isClientStage = l => /cliente|ganad/i.test(SC(stageOf(l)).name);
 const isDormant = l => !l.ignored && !l.outcome && !l.noFollow && !pendingOf(l) && !isClientStage(l) && Date.now() - lastReal(l) > 90 * DAY;
 const looksLikePhone = n => /^[+\d][\d\s()\-.]{6,}$/.test(String(n).trim());
 const phoneOf = l => l.phone || (looksLikePhone(l.name) ? l.name : '');
+const WA_PKG = { biz: 'com.whatsapp.w4b', std: 'com.whatsapp' };
+const WA_NAME = { biz: 'WhatsApp Business', std: 'WhatsApp normal', ask: 'Preguntar cada vez' };
+const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
+// en Android, un enlace «intent» abre la app exacta (Business o la normal) sin pasar por el selector
+function waUrl(n, text, app) {
+  const web = 'https://wa.me/' + (n || '') + (text ? '?text=' + encodeURIComponent(text) : '');
+  if (!IS_ANDROID || !WA_PKG[app]) return web;
+  const q = [n ? 'phone=' + n : '', text ? 'text=' + encodeURIComponent(text) : ''].filter(Boolean).join('&');
+  return 'intent://send/?' + q + '#Intent;scheme=whatsapp;package=' + WA_PKG[app] + ';S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
+}
+function openWa(n, text) {
+  const pref = ls.get('fk_wa', '');
+  if (!IS_ANDROID || pref === 'biz' || pref === 'std') { location.href = waUrl(n, text, pref); return; }
+  ui.waN = n; ui.waT = text || '';
+  openSheet(sheetHead('¿Con qué WhatsApp abrir?', pref ? '' : 'Elegí una vez y queda guardado. Lo cambiás cuando quieras en Más → WhatsApp.') + `
+    <button class="btn win" data-wapick="biz" style="margin-top:6px">${ic('wa')} WhatsApp Business</button>
+    <button class="btn sec" data-wapick="std" style="margin-top:10px">${ic('wa')} WhatsApp normal</button></div>`);
+}
 function waNum(p) { let d = String(p || '').replace(/\D/g, ''); if (!d) return ''; if (d[0] === '0') d = '595' + d.slice(1); else if (d.length <= 9 && d[0] === '9') d = '595' + d; return d; }
 const waits = l => { const a = lastOf(l); return !l.outcome && !l.ignored && a.t && a.lme === false && Date.now() - a.t * 1000 < 30 * DAY; };
 const isLate = l => { const p = pendingOf(l); return !!p && p.due < Date.now(); };
@@ -93,6 +111,7 @@ const P = {
   send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>', pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', down: '<path d="M12 4v12M6 11l6 6 6-6M5 20h14"/>',
   flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 1.6 1 2.6 2 3 0-3-1-5.5.5-8z"/>',
+  cmp: '<rect x="2.5" y="4" width="8" height="16" rx="1.5"/><rect x="13.5" y="4" width="8" height="16" rx="1.5"/><path d="M5 8.5h3M5 12h3M16 8.5h3M16 12h3M16 15.5h3"/>',
   share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14 4.5L20 16M20 20v-4h-4"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 18h.01"/>'
 };
@@ -270,16 +289,130 @@ function resumen() {
     <button class="chip btn" style="margin-top:10px" data-heatcopy>Copiar el texto</button>
     <p class="lbl">Calientes · columnas: ${esc(nm(c.hot))}</p>${list(hot)}
     <p class="lbl">Tibios · columnas: ${esc(nm(c.warm))}</p>${list(warm)}
-    <button class="btn sec" style="margin-top:14px" data-heatcfg>Elegir qué columnas cuentan</button>
+    <button class="btn sec" style="margin-top:14px" data-heatcfg>Elegir columnas calientes y tibias</button>
     ${c.saved ? '' : '<p style="color:var(--mute);font-size:14px">Elegí las columnas una vez y quedan guardadas en este teléfono.</p>'}</div>`, 1);
 }
 function heatConfig() {
-  const c = heatCfg(); ui.hh = c.hot.slice(); ui.hw = c.warm.slice();
-  const chips = (attr, cur) => stagesL().map(x => `<button class="${cur.includes(x.id) ? 'on' : ''}" data-${attr}="${esc(x.id)}"><i style="background:${esc(x.color || '#999')}"></i>${esc(x.name)}</button>`).join('');
-  openSheet(sheetHead('Qué columnas cuentan', 'Tocá para marcar o desmarcar. Podés elegir varias.') + `
-    <p class="lbl">Calientes (por ejemplo, crédito o contado)</p><div class="pick">${chips('hh', ui.hh)}</div>
-    <p class="lbl">Tibios (por ejemplo, promesa de compra)</p><div class="pick">${chips('hw', ui.hw)}</div>
-    <button class="btn pri" data-heatsave style="margin-top:18px">Guardar</button></div>`);
+  const c = heatCfg(), open = visible().filter(l => !l.outcome);
+  const cur = id => c.hot.includes(id) ? 'hot' : c.warm.includes(id) ? 'warm' : 'none';
+  const rows = stagesL().map(x => { const n = open.filter(l => stageOf(l) === x.id).length, v = cur(x.id);
+    return `<div class="hrow"><div class="hn"><i style="background:${esc(x.color || '#999')}"></i><b>${esc(x.name)}</b><span>${n} lead${n === 1 ? '' : 's'}</span></div>
+      <div class="seg" data-hcol="${esc(x.id)}">${[['hot', 'Caliente'], ['warm', 'Tibio'], ['none', 'Nada']].map(([k, t]) => `<button class="${v === k ? 'on ' + k : k}" data-hset="${k}">${t}</button>`).join('')}</div></div>`; }).join('');
+  openSheet(sheetHead('Calientes y tibios', 'Marcá cada columna de tu tablero. El resumen para tu jefe usa lo que elijas acá.') + `
+    <div class="card" style="margin-top:10px">${rows}</div>
+    <p style="color:var(--mute);font-size:14px">Queda guardado para tu cuenta en este teléfono. Cada vendedor elige lo suyo.</p>
+    <button class="btn pri" data-heatsave style="margin-top:8px">Guardar</button></div>`, 1);
+}
+
+// =====================================================================================
+// 1.1.0: diseño nuevo (Hoy con mensaje sugerido, autos por modelo, meta, racha, festejo, botones visibles)
+// =====================================================================================
+// mensajes de seguimiento: los mismos textos que FALVKOR en la compu (sin precios)
+function firstName(name) {
+  let n = String(name || '').replace(/^\s*(P\s*\.\s*[A-Za-zÁÉÍÓÚáéíóúñÑ]*\.?|Cliente)\s+/i, '').trim();
+  if (!n || /^nn\b/i.test(n) || looksLikePhone(n) || /\d{5,}/.test(n)) return '';
+  const w = n.split(/\s+/)[0].replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ'-]/g, '');
+  if (w.length < 2) return '';
+  return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+}
+const prettyModel = m => String(m || '').trim().split(/\s+/).map(w => w.split('-').map(p => ((p.length <= 3 && !/^bi$/i.test(p)) || /[\d/.]/.test(p)) ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join('-')).join(' ');
+const seedOf = s => { let x = 0; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) | 0; return Math.abs(x) % 97; };
+const guessFreno = pago => /permuta|usado|parte de pago/.test(String(pago || '').toLowerCase()) ? 'permuta' : 'general';
+const HI = ['Hola {n}, ¿cómo estás?', 'Hola {n}, ¿cómo andás?'];
+const FUM = {
+  fr: {
+    entrega: ['{hi}\nQuería retomar lo {del}. ¿Pudiste ver cómo acomodar la entrega?', '{hi}\n¿Cómo quedó lo {del}? Me había quedado pendiente el tema de la entrega.'],
+    cuota: ['{hi}\nQuería saber si pudiste revisar lo {del} y la cuota que habíamos hablado.', '{hi}\n¿Seguís viendo lo {del}? ¿Cómo te cerró el tema de la cuota?'],
+    financiacion: ['{hi}\nQuería retomar lo {del}. ¿Pudiste revisar bien la parte de la financiación?', '{hi}\n¿Cómo quedó lo {del}? Si querés seguimos viendo la parte de financiación.'],
+    familia: ['{hi}\n¿Pudiste hablarlo en casa lo {del}?', '{hi}\nQuería saber si ya pudieron definir lo {del} en casa.'],
+    modelo: ['{hi}\n¿Seguiste viendo {el} o estuviste comparando alguna otra opción?', '{hi}\n¿Ya tenés más claro qué versión te conviene {del}?'],
+    permuta: ['{hi}\n¿Cómo quedó lo de tu vehículo para hacer el cambio por {el}?', '{hi}\nQuería retomar lo {del}. ¿Seguís pensando en entregar tu vehículo?'],
+    general: ['{hi}\nQuería saber cómo venís con lo {del}. ¿Seguís con la idea de avanzar?', '{hi}\n¿Cómo quedó finalmente lo {del}? Si seguís evaluándolo, lo retomamos.',
+      '{hi}\n¿Cómo venís con lo que habíamos hablado {del}?', '{hi}\nQuería saber si seguís con la idea de cambiar por {el}.', '{hi}\n¿Pudiste avanzar con lo {del} o todavía lo estás evaluando?']
+  },
+  noModel: ['{hi}\nQuería retomar lo que habíamos hablado. ¿Cómo venís con la búsqueda del vehículo?', '{hi}\n¿Seguís con la idea de comprar o cambiar de vehículo?']
+};
+function followMsg(o) {
+  const n = o.first || '', raw = String(o.model || '').trim(), hasModel = !!raw && !/^usad/i.test(raw);
+  const m = prettyModel(raw), fem = /saveiro|amarok/i.test(raw);
+  const pk = (arr, k) => arr[((k % arr.length) + arr.length) % arr.length], k = (o.v || 0) + (o.seed || 0);
+  const list = hasModel ? (FUM.fr[o.freno] || FUM.fr.general) : FUM.noModel;
+  const hi = n ? pk(HI, k + 1).replace('{n}', n) : pk(['Hola, ¿cómo estás?', 'Hola, ¿cómo andás?'], k + 1);
+  return pk(list, k).replace('{hi}', hi).replace(/\{el\}/g, (fem ? 'la ' : 'el ') + m).replace(/\{del\}/g, (fem ? 'de la ' : 'del ') + m);
+}
+const modelOf = l => { const b = labelsL().find(x => x.id === (l.labelIds || [])[0]); return b ? { name: b.name, color: b.color || '#2F5DA8' } : null; };
+const pagoOf = l => { const f = (S.cfg.fields || []).find(x => /pago/i.test(x.name || '')); return f ? (l.fields || {})[f.id] || '' : ''; };
+// el texto sugerido no se guarda en el lead: «Otro texto» solo cambia lo que ves en este teléfono
+function draftOf(l) {
+  const v = ((l.fu && l.fu.v) || 0) + ((ui.mv || {})[l.name] || 0);
+  if (l.fu && l.fu.draft && !(ui.mv || {})[l.name]) return l.fu.draft;
+  return followMsg({ first: firstName(l.name), model: (modelOf(l) || {}).name || '', freno: (l.rv && l.rv.freno) || guessFreno(pagoOf(l)), v, seed: seedOf(l.name) });
+}
+
+// dibujos de autos: forma según el modelo y color del producto (igual que en la compu)
+const CAR = {
+  suv: { body: 'M14 62 L14 46 Q16 40 26 38 L52 34 L70 18 Q74 14 82 14 L140 14 Q150 14 156 20 L172 36 Q186 38 188 46 L188 62 Z', win1: 'M78 20 L66 34 L112 34 L112 20 Z', win2: 'M118 20 L118 34 L164 34 L150 22 Q148 20 144 20 Z', w1: 52, w2: 150 },
+  sedan: { body: 'M10 62 L10 50 Q12 44 24 42 L56 38 L78 24 Q84 20 92 20 L128 20 Q136 20 142 26 L160 40 Q186 42 190 50 L190 62 Z', win1: 'M86 26 L72 38 L110 38 L110 26 Z', win2: 'M116 26 L116 38 L152 38 L138 28 Q136 26 132 26 Z', w1: 50, w2: 152 },
+  pickup: { body: 'M10 62 L10 46 Q12 40 22 38 L46 36 L62 18 Q66 14 74 14 L112 14 L116 18 L116 40 L190 40 L190 62 Z', win1: 'M70 20 L58 34 L88 34 L88 20 Z', win2: 'M94 20 L94 34 L110 34 L110 20 Z', w1: 46, w2: 158 }
+};
+const carKind = name => /amarok|saveiro|hilux|ranger|frontier|strada|toro|s10|pick/i.test(name || '') ? 'pickup' : /polo|virtus|jetta|vento|voyage|gol\b|passat|sed[aá]n|up!?$/i.test(name || '') ? 'sedan' : 'suv';
+const safeColor = c => /^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '#7C8798';
+function carSvg(m, w, big) {
+  const k = CAR[carKind(m && m.name)], c = safeColor(m && m.color);
+  return `<svg class="car" width="${w}" height="${Math.round(w * .45)}" viewBox="0 0 200 90" aria-hidden="true">${big ? '<ellipse cx="100" cy="80" rx="88" ry="5" fill="rgba(0,0,0,.18)"/>' : ''}<path d="${k.body}" fill="${c}"/><path d="${k.win1}" fill="rgba(255,255,255,.62)"/><path d="${k.win2}" fill="rgba(255,255,255,.62)"/><circle cx="${k.w1}" cy="66" r="14" fill="#1F2937"/><circle cx="${k.w2}" cy="66" r="14" fill="#1F2937"/><circle cx="${k.w1}" cy="66" r="6" fill="#CBD5E1"/><circle cx="${k.w2}" cy="66" r="6" fill="#CBD5E1"/></svg>`;
+}
+
+// botones y partes visibles: cada vendedor elige lo suyo, guardado por cuenta en este teléfono
+const VIS = [
+  ['Pantalla Hoy', [['meta', 'Barra de la meta del mes'], ['racha', 'Racha de días seguidos'], ['kpis', 'Contadores (para hoy, atrasados, esperan respuesta)'], ['jefe', 'Resumen para tu jefe'], ['rems', 'Recordatorios'], ['bubble', 'Mensaje sugerido en cada cliente'], ['otro', 'Botón «Otro texto»'], ['llamar', 'Botón «Llamar»']]],
+  ['Tablero', [['car', 'Dibujo del auto en cada lead'], ['avanzar', 'Botón «Avanzar» a la etapa siguiente'], ['filtros', 'Filtros por origen']]],
+  ['Festejos', [['fiesta', 'Festejo cuando un lead pasa a Clientes']]]
+];
+const SIMPLE_HIDE = ['kpis', 'filtros'];
+const visKey = () => 'fk_vis_' + (acct.email || 'x');
+function visCfg() { const v = ls.get(visKey(), null); return v && Array.isArray(v.hide) ? v : { hide: SIMPLE_HIDE.slice(), note: true }; }
+const show = k => !visCfg().hide.includes(k);
+const setVis = v => ls.set(visKey(), v);
+
+// ventas del mes y racha (mismas reglas que FALVKOR en la compu)
+const monthStart = () => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const inClientStage = l => /client/i.test(SC(stageOf(l)).name);
+const soldThisMonth = () => { const m0 = monthStart(); return visible().filter(l => (l.outcome && l.outcome.status === 'won' && (l.outcome.at || 0) >= m0) || (!l.outcome && inClientStage(l) && (l.stageAt || 0) >= m0)).length; };
+const ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+function streakDays() {
+  const days = new Set();
+  visible().forEach(l => (l.followups || []).forEach(f => { if (f.done && f.doneAt) days.add(ymd(new Date(f.doneAt))); }));
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  if (!days.has(ymd(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  for (let i = 0; i < 400; i++) {
+    if (d.getDay() === 0 && !days.has(ymd(d))) { d.setDate(d.getDate() - 1); continue; }
+    if (!days.has(ymd(d))) break;
+    n++; d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
+const goalSales = () => +((S.cfg.goals || {}).sales) || 0;
+const nextStage = l => { const st = stagesL().filter(x => !/perdid/i.test(x.name)), i = st.findIndex(x => x.id === stageOf(l)); return i >= 0 && i < st.length - 1 ? st[i + 1] : null; };
+
+// festejo (no cambia ningún dato, solo se ve)
+function celebrate(l) {
+  if (!show('fiesta') || !l) return;
+  const old = $('#party'); if (old) old.remove();
+  const m = modelOf(l), goal = goalSales(), sold = soldThisMonth();
+  const cols = ['#22C55E', '#2457D6', '#F59E0B', '#EF4444', '#A855F7', '#06B6D4'];
+  const bits = Array.from({ length: 60 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${cols[i % 6]};animation-delay:${(i % 12) * .08}s;animation-duration:${2.2 + (i % 5) * .35}s"></i>`).join('');
+  const d = document.createElement('div'); d.id = 'party'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Venta cerrada');
+  d.innerHTML = `<div class="conf">${bits}</div><div class="pbox">${carSvg(m, 190, 1)}<h3>¡Venta cerrada!</h3><p>${esc(firstName(l.name) || l.name)}${m ? ' se lleva su ' + esc(prettyModel(m.name)) : ' ya es cliente'}.</p>
+    ${goal ? `<p class="pgoal">Ya vas <b>${sold} de ${goal}</b> autos este mes</p>` : `<p class="pgoal">Ya vas <b>${sold}</b> auto${sold === 1 ? '' : 's'} este mes</p>`}<button class="btn pri" data-partyclose>Seguir vendiendo</button></div>`;
+  $('#phone').appendChild(d);
+  clearTimeout(celebrate._t); celebrate._t = setTimeout(() => { const p = $('#party'); if (p) p.remove(); }, 5500);
+}
+// aspecto: claro, oscuro o automático; letra más grande
+function applyLook() {
+  const t = ls.get('fk_theme', ''), r = document.documentElement;
+  if (t === 'light' || t === 'dark') r.dataset.theme = t; else delete r.dataset.theme;
+  r.classList.toggle('big', !!ls.get('fk_big', 0));
 }
 
 // =====================================================================================
@@ -303,7 +436,7 @@ function leadCard(l, acts) {
   const sfc = l.sf ? '<span class="chip wa">En Salesforce</span>' : l.sfAsk ? (l.sfAsk.err ? '<span class="chip late">Salesforce: no se pudo</span>' : '<span class="chip warn">Salesforce: en la compu</span>') : '';
   const out = l.outcome ? (l.outcome.status === 'won' ? '<span class="chip wa">Vendido</span>' : '<span class="chip late">Perdido</span>') : '';
   return `<div class="card"><button class="lead" data-open="${esc(l.name)}">
-    <span class="av" style="background:${esc(s.color || '#4aa8d8')}">${esc(ini(l.name))}</span>
+    ${show('car') ? `<span class="cartile">${carSvg(modelOf(l), 56)}</span>` : `<span class="av" style="background:${esc(s.color || '#4aa8d8')}">${esc(ini(l.name))}</span>`}
     <span style="flex:1">
       <span class="lname">${esc(l.name)}</span>
       <span class="meta">${out}${labs.length ? labs.slice(0, 2).map(x => `<span class="chip pri">${esc(x)}</span>`).join('') : ''}<span class="chip">${esc(srcName(srcOf(l)))}</span>${sfc}</span>
@@ -311,40 +444,78 @@ function leadCard(l, acts) {
       ${p ? `<span class="next ${p.due < Date.now() ? 'late' : ''}">${ic('clock', 16)} ${p.due < Date.now() ? 'Atrasado · ' : ''}${esc(when(p.due))}${p.note ? ' · ' + esc(p.note) : ''}</span>` : (l.noFollow || l.outcome ? '' : '<span class="next">' + ic('clock', 16) + ' Sin seguimiento agendado</span>')}
     </span></button>
     ${acts ? `<div class="acts"><button class="ab wa" data-wa="${esc(l.name)}">${ic('wa')} WhatsApp</button><button class="ab" data-call="${esc(l.name)}">${ic('phone')} Llamar</button><button class="ab" data-done="${esc(l.name)}">${ic('check')} Hecho</button></div>` : ''}
+    ${!acts && !l.outcome && show('avanzar') && nextStage(l) ? `<div class="acts"><button class="ab adv" data-adv="${esc(l.name)}">Avanzar a ${esc(nextStage(l).name)} ${ic('send', 16)}</button></div>` : ''}
   </div>`;
 }
 const more = (list, render1) => list.slice(0, ui.n).map(render1).join('') + (list.length > ui.n ? `<button class="morebtn" data-more>Ver ${Math.min(60, list.length - ui.n)} más (quedan ${list.length - ui.n})</button>` : '');
 
+function hoyItems() {
+  const all = visible().filter(l => !l.outcome), seen = new Set(), out = [];
+  all.filter(waits).sort((a, b) => lastMs(b) - lastMs(a)).forEach(l => { seen.add(l.name); out.push({ l, w: 'reply' }); });
+  all.filter(l => !seen.has(l.name) && pendingOf(l) && (isLate(l) || dayKey(pendingOf(l).due) === 0)).sort((a, b) => pendingOf(a).due - pendingOf(b).due).forEach(l => out.push({ l, w: isLate(l) ? 'late' : 'today' }));
+  return out;
+}
+function hoyCard({ l, w }) {
+  const m = modelOf(l), p = pendingOf(l), a = lastOf(l), s = SC(stageOf(l)), N = esc(l.name);
+  const sub = [m ? prettyModel(m.name) : '', s.name].filter(Boolean).join(' · ');
+  const why = w === 'reply' ? `<span class="why reply">${ic('wa', 15)} Te escribió ${esc(rel(a.t * 1000))}</span>`
+    : w === 'late' ? `<span class="why late">${ic('clock', 15)} Vencido ${esc(rel(p.due))}</span>` : `<span class="why">${ic('clock', 15)} Seguimiento de hoy ${esc(hm(p.due))}</span>`;
+  const pic = show('car') ? `<span class="cartile">${carSvg(m, 58)}</span>` : `<span class="av" style="background:${esc(safeColor(s.color))}">${esc(ini(l.name))}</span>`;
+  const bub = w === 'reply' ? (a.lm ? `<div class="bub in"><small>Te escribió</small>${esc(a.lm)}</div>` : '')
+    : show('bubble') ? `<div class="bub out"><small>Mensaje sugerido</small>${esc(draftOf(l))}</div>` : '';
+  const sec = [`<button class="ab" data-done="${N}">${ic('check')} Listo</button>`,
+    show('llamar') ? `<button class="ab" data-call="${N}">${ic('phone')} Llamar</button>` : '',
+    w !== 'reply' && show('bubble') && show('otro') ? `<button class="ab" data-otro="${N}">${ic('sync')} Otro texto</button>` : ''].join('');
+  return `<div class="card hoy"><button class="lead" data-open="${N}">${pic}<span style="flex:1"><span class="lname">${N}</span><span class="hsub">${esc(sub)}</span>${why}</span></button>
+    ${p && p.note && w !== 'reply' ? `<p class="todo">${ic('note', 15)} ${esc(p.note)}</p>` : ''}${bub}
+    <button class="btn win big" data-hoywa="${N}" data-mode="${w === 'reply' ? 'reply' : 'send'}">${ic('wa', 22)} ${w === 'reply' ? 'Responder' : 'Enviar por WhatsApp'}</button>
+    <div class="acts">${sec}</div></div>`;
+}
 function vHoy() {
   const now = new Date(), fecha = now.toLocaleDateString('es-PY', { weekday: 'long', day: 'numeric', month: 'long' });
   const h = now.getHours(), hi = h < 12 ? 'Buen día' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-  hdr(hi + (acct.name ? ', ' + esc(acct.name) : ''), fecha.charAt(0).toUpperCase() + fecha.slice(1));
+  const items = hoyItems(), goal = goalSales(), sold = soldThisMonth(), st = streakDays();
+  const mes = now.toLocaleDateString('es-PY', { month: 'long' }), last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), quedan = last - now.getDate() + 1;
+  const left = Math.max(0, goal - sold), pct = goal ? Math.min(100, Math.round(sold / goal * 100)) : 0;
+  const meta = !show('meta') ? '' : goal
+    ? `<div class="goal"><div class="gt"><span>Meta de ${esc(mes)}: <b>${sold} de ${goal} autos</b></span><span>${left ? 'Te faltan ' + left + ' · quedan ' + quedan + ' día' + (quedan === 1 ? '' : 's') : '¡Cumplida!'}</span></div><p><span style="width:${Math.max(pct, 3)}%"></span></p></div>`
+    : `<div class="goal"><div class="gt"><span>Vendidos en ${esc(mes)}: <b>${sold}</b></span><span>Tu meta se pone en la compu, en Metas</span></div></div>`;
+  const racha = show('racha') && st ? `<span class="streak">${ic('flame', 16)} Racha de ${st} día${st === 1 ? ' seguido' : 's seguidos'}</span>` : '';
+  hdr(items.length ? `Hoy: ${items.length} para escribir` : 'Hoy: todo al día', esc(hi + (acct.name ? ', ' + acct.name : '')) + ' · ' + esc(fecha), meta + racha);
   const all = visible(), withP = all.filter(l => pendingOf(l));
-  const today = withP.filter(l => dayKey(pendingOf(l).due) === 0 && !isLate(l)), lt = withP.filter(isLate), wt = all.filter(waits);
-  const k = ui.kf, list = k === 'late' ? lt : k === 'wait' ? wt : [...lt, ...today];
-  const ttl = k === 'late' ? 'Atrasados' : k === 'wait' ? 'Esperan tu respuesta' : 'Para hacer hoy';
-  const sorted = k === 'wait' ? list.sort((a, b) => lastMs(b) - lastMs(a)) : list.sort((a, b) => pendingOf(a).due - pendingOf(b).due);
+  const today = withP.filter(l => dayKey(pendingOf(l).due) === 0 && !isLate(l)).length, lt = withP.filter(isLate).length, wt = all.filter(waits).length;
+  const k = show('kpis') ? ui.kf : '', list = k === 'late' ? items.filter(x => x.w === 'late') : k === 'wait' ? items.filter(x => x.w === 'reply') : items;
   const rems = S.agenda.filter(a => a.status === 'todo' && a.kind !== 'message' && dayKey(a.due) <= 0).sort((a, b) => a.due - b.due);
-  $('#main').innerHTML = installBanner() + errBanner() + `<div class="kpis">
-    <button class="kpi ${k === '' ? 'on' : ''}" data-k=""><b>${today.length}</b><span>Para hoy</span></button>
-    <button class="kpi late ${k === 'late' ? 'on' : ''}" data-k="late"><b>${lt.length}</b><span>Atrasados</span></button>
-    <button class="kpi wait ${k === 'wait' ? 'on' : ''}" data-k="wait"><b>${wt.length}</b><span>Esperan tu respuesta</span></button></div>
-    ${(() => { const h = heatLists(); return file.docs ? `<div class="sec" style="margin-top:12px"><button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen para tu jefe</b><span>${!h.c.saved && !h.c.hot.length && !h.c.warm.length ? 'Tocá para elegir qué columnas son calientes y tibias' : `${h.hot.length} caliente${h.hot.length === 1 ? '' : 's'} · ${h.warm.length} tibio${h.warm.length === 1 ? '' : 's'} · listo para mandar`}</span></span>${ic('share', 20)}</button></div>` : ''; })()}
-    <div class="sec">${rems.length && !k ? `<h2>Recordatorios<small>${rems.length}</small></h2><div class="card">${rems.slice(0, 8).map(agRow).join('')}</div>` : ''}
-    <h2>${ttl}<small>${list.length} lead${list.length === 1 ? '' : 's'}</small></h2>
-    ${more(sorted, l => leadCard(l, 1)) || `<p class="empty">${file.docs ? 'Nada pendiente acá. Buen trabajo.' : 'Cargando tus leads…'}</p>`}</div>`;
+  const vc = visCfg(), hl = heatLists();
+  $('#main').innerHTML = installBanner() + errBanner()
+    + (vc.note && file.docs ? `<div class="banner note">${ic('board')}<span>Ordené la pantalla y escondí algunos botones para que se vea más limpio. Los volvés a mostrar en Más → Botones visibles.</span><div class="nbtns"><button data-visopen>Elegir botones</button><button data-visall>Mostrar todos</button><button data-visok>Entendido</button></div></div>` : '')
+    + (show('kpis') ? `<div class="kpis">
+    <button class="kpi ${k === '' ? 'on' : ''}" data-k=""><b>${today}</b><span>Para hoy</span></button>
+    <button class="kpi late ${k === 'late' ? 'on' : ''}" data-k="late"><b>${lt}</b><span>Atrasados</span></button>
+    <button class="kpi wait ${k === 'wait' ? 'on' : ''}" data-k="wait"><b>${wt}</b><span>Esperan tu respuesta</span></button></div>` : '')
+    + `<div class="sec">${list.length ? `<h2>${k === 'late' ? 'Atrasados' : k === 'wait' ? 'Esperan tu respuesta' : 'Para escribir hoy'}<small>${list.length}</small></h2>` : ''}
+    ${more(list, hoyCard) || `<div class="alldone">${carSvg(null, 120, 1)}<p>${file.docs ? 'Nada pendiente para hoy. Buen trabajo.' : 'Cargando tus leads…'}</p></div>`}
+    ${rems.length && !k && show('rems') ? `<h2>Recordatorios<small>${rems.length}</small></h2><div class="card">${rems.slice(0, 8).map(agRow).join('')}</div>` : ''}
+    ${file.docs && show('jefe') ? `<h2>Para tu jefe</h2><button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen para tu jefe</b><span>${!hl.c.saved && !hl.c.hot.length && !hl.c.warm.length ? 'Tocá para elegir qué columnas son calientes y tibias' : `${hl.hot.length} caliente${hl.hot.length === 1 ? '' : 's'} y ${hl.warm.length} tibio${hl.warm.length === 1 ? '' : 's'}, listo para mandar`}</span></span>${ic('share', 20)}</button>` : ''}</div>`;
+}
+function visSheet() {
+  const hide = visCfg().hide;
+  openSheet(sheetHead('Botones visibles', 'Elegí qué querés ver. Nada se borra: lo que apagues lo volvés a prender acá cuando quieras.') + VIS.map(([g, its]) => `<p class="lbl">${g}</p><div class="card">${its.map(([k, t]) => `<label class="chk vis"><input type="checkbox" data-vk="${k}" ${hide.includes(k) ? '' : 'checked'}> ${esc(t)}</label>`).join('')}</div>`).join('')
+    + `<div class="two" style="margin-top:12px"><button class="btn sec" data-vissimple>Vista simple</button><button class="btn sec" data-visallsheet>Marcar todos</button></div>
+    <button class="btn pri" data-vissave style="margin-top:10px">Guardar</button>
+    <p style="color:var(--mute);font-size:14px">Queda guardado para tu cuenta en este teléfono. Cada vendedor elige lo suyo.</p></div>`, 1);
 }
 function vLeads() {
-  hdr('Leads', '', `<label class="search">${ic('search', 20)}<input id="q" type="search" enterkeyhint="search" placeholder="Buscar por nombre o número" value="${esc(ui.q)}" aria-label="Buscar lead"></label>`);
+  hdr('Tablero', '', `<label class="search">${ic('search', 20)}<input id="q" type="search" enterkeyhint="search" placeholder="Buscar por nombre o número" value="${esc(ui.q)}" aria-label="Buscar lead"></label>`);
   const q = fold(ui.q), qd = ui.q.replace(/\D/g, ''), qv = qd ? [qd, qd.replace(/^0/, ''), qd.replace(/^595/, '')].filter(x => x.length >= 3) : [];
   const match = l => !q || fold(l.name).includes(q) || (qv.length && qv.some(v => String(phoneOf(l)).replace(/\D/g, '').includes(v) || l.name.replace(/\D/g, '').includes(v)));
   const all = visible();
   const dorm = all.filter(isDormant).length;
-  const base = all.filter(l => (ui.src === 'all' || srcOf(l) === ui.src) && (!ui.wait || waits(l)) && (q || ui.old || !isDormant(l)) && match(l));
+  const base = all.filter(l => (ui.src === 'all' || !show('filtros') || srcOf(l) === ui.src) && (!ui.wait || waits(l)) && (q || ui.old || !isDormant(l)) && match(l));
   const cnt = id => base.filter(l => stageOf(l) === id).length;
   const list = (q ? base : base.filter(l => stageOf(l) === ui.stage)).sort((a, b) => (lastMs(b) || b.created || 0) - (lastMs(a) || a.created || 0));
   $('#main').innerHTML = `<div class="stages" role="tablist">${stagesL().map(s => `<button class="st ${s.id === ui.stage && !q ? 'on' : ''}" data-st="${esc(s.id)}" role="tab"><i style="background:${esc(s.color || '#999')}"></i>${esc(s.name)}<em>${cnt(s.id)}</em></button>`).join('')}</div>
-    <div class="filters"><button class="${ui.wait ? 'on' : ''}" data-wait>Esperan respuesta</button>${[['all', 'Todos'], ...sourcesL().map(s => [s.id, s.name]), ['none', 'Sin origen']].map(([id, n]) => `<button class="${id === ui.src ? 'on' : ''}" data-src="${esc(id)}">${esc(n)}</button>`).join('')}${dorm ? `<button class="${ui.old ? 'on' : ''}" data-old>${ui.old ? 'Ocultar viejos' : 'Ver viejos'} (${dorm})</button>` : ''}</div>
+    <div class="filters"><button class="${ui.wait ? 'on' : ''}" data-wait>Esperan respuesta</button>${(show('filtros') ? [['all', 'Todos'], ...sourcesL().map(s => [s.id, s.name]), ['none', 'Sin origen']] : []).map(([id, n]) => `<button class="${id === ui.src ? 'on' : ''}" data-src="${esc(id)}">${esc(n)}</button>`).join('')}${dorm ? `<button class="${ui.old ? 'on' : ''}" data-old>${ui.old ? 'Ocultar viejos' : 'Ver viejos'} (${dorm})</button>` : ''}</div>
     <div class="sec" style="margin-top:12px">${q ? `<p class="lbl" style="margin-top:0">${list.length} resultado${list.length === 1 ? '' : 's'} en todas las etapas</p>` : ''}${more(list, l => leadCard(l, 0)) || `<p class="empty">${file.docs ? 'No hay leads acá.' : 'Cargando tus leads…'}</p>`}</div>`;
   const qi = $('#q'); qi.oninput = () => { ui.q = qi.value; ui.n = 60; const p = qi.selectionStart; vLeads(); const n = $('#q'); n.focus(); try { n.setSelectionRange(p, p); } catch (e) { /* nada */ } };
 }
@@ -382,13 +553,88 @@ function vMas() {
       <div class="row"><span class="ic" style="color:#0369a1">${ic('pc')}</span><span class="tx"><b>Salesforce: ${ask.length ? ask.length + ' pedido' + (ask.length === 1 ? '' : 's') : 'nada pendiente'}</b><span>${ask.length ? esc(ask.slice(0, 6).map(l => l.name).join(', ')) + '. Se cargan cuando la compu tenga WhatsApp Web abierto con FALVKOR.' : 'Los pedís desde la ficha de cada lead.'}</span></span></div>
       <button class="btn sec" data-sync style="margin-top:6px">${ic('sync')} Sincronizar ahora</button>
     </div>
+    <h2>Para tus clientes</h2><button class="card heatbtn" data-cmpopen=""><span class="ic">${ic('cmp', 22)}</span><span class="tx"><b>Comparar versiones y modelos</b><span>Las diferencias, listas para mandar por WhatsApp</span></span>${ic('more', 20)}</button>
     <h2>Para tu jefe</h2><button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen de calientes y tibios</b><span>Listo para mandar por WhatsApp</span></span>${ic('share', 20)}</button>
+    <button class="btn sec" data-heatcfg style="margin-top:8px">Elegir columnas calientes y tibias</button>
     <h2>Embudo de leads activos</h2><div class="card bars">${stagesL().map(s => { const c = open.filter(l => stageOf(l) === s.id).length; return `<div class="br"><div><span>${esc(s.name)}</span><b>${c}</b></div><p><span style="width:${Math.max(3, c / tot * 100)}%;background:${esc(s.color || '#999')}"></span></p></div>`; }).join('')}</div>
+    ${IS_ANDROID ? `<h2>WhatsApp</h2><div class="card"><p style="color:var(--mute);margin:0 0 10px">Con qué WhatsApp se abren tus leads en este teléfono.</p><div class="pick">${['biz', 'std', 'ask'].map(k => `<button class="${ls.get('fk_wa', '') === k ? 'on' : ''}" data-waset="${k}">${WA_NAME[k]}</button>`).join('')}</div></div>` : ''}
+    <h2>Aspecto</h2><div class="card"><div class="pick">${[['', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([k, t]) => `<button class="${ls.get('fk_theme', '') === k ? 'on' : ''}" data-theme="${k}">${t}</button>`).join('')}</div>
+      <label class="chk"><input type="checkbox" data-bigtxt ${ls.get('fk_big', 0) ? 'checked' : ''}> Letra más grande</label></div>
+    <h2>Botones visibles</h2><button class="card heatbtn vbtn" data-visopen><span class="ic">${ic('board', 22)}</span><span class="tx"><b>Elegir qué botones ver</b><span>${visCfg().hide.length ? visCfg().hide.length + ' escondido' + (visCfg().hide.length === 1 ? '' : 's') + '. Nada se borra.' : 'Se ve todo'}</span></span>${ic('more', 20)}</button>
     <h2>Cuenta</h2><div class="card">
       <div class="row"><span class="ic">${ic('user')}</span><span class="tx"><b>${esc(acct.email || 'Sin cuenta')}</b><span>Tiene que ser la misma cuenta de Google que conectaste en FALVKOR en la compu.</span></span></div>
       <div class="two" style="margin-top:6px"><button class="btn sec" data-switch>Cambiar de cuenta</button><button class="btn sec" data-cid>Código de conexión</button></div>
     </div>
     <p class="demo">FALVKOR para el teléfono · versión ${APP_VERSION}</p></div>`;
+}
+
+// =====================================================================================
+// 1.2.0: comparador de versiones. Las fichas las arma y edita FALVKOR en la compu (llegan en tu configuración del Drive).
+const cmpSnap = () => (S.cfg && S.cfg.compSnap && Array.isArray(S.cfg.compSnap.vers) ? S.cfg.compSnap : null);
+const usdT = n => 'US$ ' + Math.round(n).toLocaleString('es-PY');
+const sameV = (a, b) => String(a || '').toLowerCase().replace(/\s+/g, ' ').trim() === String(b || '').toLowerCase().replace(/\s+/g, ' ').trim();
+function shortNm(names) {
+  if (names.length < 2) return names.slice();
+  const ws = names.map(n => String(n).split(/\s+/)); let i = 0;
+  while (ws.every(w => w.length > i + 1 && w[i].toLowerCase() === ws[0][i].toLowerCase())) i++;
+  const out = ws.map(w => w.slice(i).join(' '));
+  return out.some((x, j) => out.indexOf(x) !== j) ? names.slice() : out;
+}
+function cmpTable(snap, ks, onlyDiff) {
+  const vs = ks.map(k => snap.vers.find(v => v.k === k)).filter(Boolean), sh = shortNm(vs.map(v => v.n));
+  let hidden = 0;
+  const rows = (snap.rows || []).map(([id, name]) => { const vals = vs.map(v => (v.v || {})[id] || ''); return { name, vals, diff: !vals.every(x => sameV(x, vals[0])), empty: vals.every(x => !x.trim()), miss: vals.some(x => !x.trim()) }; })
+    .filter(r => { if (r.empty) return false; if (r.miss) { hidden++; return false; } return !onlyDiff || r.diff; });
+  return { vs: vs.map((v, i) => Object.assign({ s: sh[i] }, v)), rows, hidden };
+}
+function cmpText(t, onlyDiff) {
+  const out = ['*' + t.vs.map(v => v.n).join(' vs ') + '*'];
+  if (t.vs.some(v => v.l)) { out.push('', '*Precio de lista*'); t.vs.forEach(v => out.push(v.s + ': ' + (v.l ? usdT(v.l) : '—'))); }
+  const d = t.rows.filter(r => r.diff), same = t.rows.filter(r => !r.diff);
+  if (d.length) { out.push('', '*Lo que cambia*'); d.forEach(r => { out.push('▸ ' + r.name); t.vs.forEach((v, i) => out.push('   ' + v.s + ': ' + r.vals[i])); }); }
+  if (same.length && !onlyDiff) { out.push('', '*Lo que tienen igual*'); same.forEach(r => out.push('▸ ' + r.name + ': ' + r.vals[0])); }
+  return out.join('\n');
+}
+function cmpGuess(l) {
+  const snap = cmpSnap(); if (!snap || !l) return '';
+  const key = n => String(n || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]/g, '');
+  const q = (l.quotes || [])[(l.quotes || []).length - 1];
+  for (const m of [l.cotModel, q && q.modelo]) { const k = key(m); if (k && snap.vers.some(v => v.k === k)) return k; }
+  const b = labelsL().find(x => x.id === (l.labelIds || [])[0]); if (!b) return '';
+  const bk = key(b.name); return (snap.vers.find(v => v.k.startsWith(bk)) || {}).k || '';
+}
+function cmpSheet(lead) {
+  const snap = cmpSnap(), l = lead ? S.leads[lead] : null;
+  if (!snap || !snap.vers.length) { openSheet(sheetHead('Comparar versiones', '') + `<p style="margin-top:10px">Las fichas para comparar llegan desde FALVKOR en la compu (versión 3.6 o más nueva). Abrí WhatsApp Web con FALVKOR un momento y volvé a sincronizar.</p><button class="btn sec" data-sync style="margin-top:10px">${ic('sync')} Sincronizar ahora</button></div>`, 1); return; }
+  if (!ui.cmp || ui.cmp.lead !== (lead || '')) {
+    const first = cmpGuess(l) || (ls.get('fk_cmp', [])[0]) || snap.vers[0].k, i = snap.vers.findIndex(v => v.k === first), w = (snap.vers[i] || {}).n ? snap.vers[i].n.split(' ')[0] : '';
+    const second = (snap.vers.slice(i + 1).find(v => v.n.split(' ')[0] === w) || snap.vers.slice(0, Math.max(0, i)).reverse().find(v => v.n.split(' ')[0] === w) || snap.vers.find(v => v.k !== first) || {}).k || '';
+    ui.cmp = { lead: lead || '', ks: [first, second, ''], diff: ls.get('fk_cmpdiff', 0) ? true : false };
+  }
+  drawCmp();
+}
+function drawCmp() {
+  const snap = cmpSnap(), c = ui.cmp, l = c.lead ? S.leads[c.lead] : null;
+  const ks = c.ks.filter(Boolean).filter((k, i, a) => a.indexOf(k) === i);
+  const sel = i => `<select class="in" data-cmpsel="${i}">${i === 2 ? '<option value="">— Sin tercera versión —</option>' : ''}${snap.vers.map(v => `<option value="${esc(v.k)}" ${v.k === c.ks[i] ? 'selected' : ''}>${esc(v.n)}</option>`).join('')}</select>`;
+  let body = '';
+  if (ks.length >= 2) {
+    const t = cmpTable(snap, ks, c.diff);
+    const head = `<tr><th></th>${t.vs.map(v => `<th>${esc(v.s)}</th>`).join('')}</tr>`;
+    const price = t.vs.some(v => v.l) ? `<tr class="pr"><td>Precio de lista</td>${t.vs.map(v => `<td>${v.l ? usdT(v.l) : '—'}</td>`).join('')}</tr>` : '';
+    const rows = t.rows.map(r => `<tr class="${r.diff ? 'df' : ''}"><td>${esc(r.name)}</td>${r.vals.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('');
+    body = `<div class="cmpwrap"><table class="cmpt">${head}${price}${rows}</table></div>
+      <p style="color:var(--mute);font-size:13px;margin:6px 0 0">En celeste, lo que cambia.${t.hidden ? ` No muestro ${t.hidden === 1 ? 'un renglón' : t.hidden + ' renglones'} porque falta el dato en alguna versión: completalo en FALVKOR en la compu (Comparador → Editar fichas).` : ''}</p>`;
+    ui.cmpText = cmpText(t, c.diff);
+  } else { body = '<p style="color:var(--mute)">Elegí dos versiones distintas.</p>'; ui.cmpText = ''; }
+  const ph = l ? waNum(phoneOf(l)) : '';
+  openSheet(sheetHead('Comparar versiones' + (l ? ' · ' + esc(l.name) : ''), '') + `
+    <p class="lbl">Primera</p>${sel(0)}<p class="lbl">Segunda</p>${sel(1)}<p class="lbl">Tercera (opcional)</p>${sel(2)}
+    <label class="chk"><input type="checkbox" data-cmpdiff ${c.diff ? 'checked' : ''}> Solo lo que cambia</label>
+    ${body}
+    ${ui.cmpText ? `${ph ? `<button class="btn win" data-cmpwa style="margin-top:14px">${ic('wa')} Mandar a ${esc(l.name)} por WhatsApp</button>` : ''}
+    <div class="two" style="margin-top:10px"><button class="btn sec" data-cmpshare>${ic('share')} Compartir</button><button class="btn sec" data-cmpcopy>Copiar</button></div>` : ''}
+    <p style="color:var(--mute);font-size:13px">Las fichas y los precios se editan en FALVKOR en la compu y llegan solos acá.</p></div>`, 1);
 }
 
 // ---------- puertas: sin código / sin cuenta ----------
@@ -452,6 +698,7 @@ function ficha(name) {
       </div>
       <p class="lbl">Etapa</p><div class="pick">${pick('setst', stagesL().map(x => [x.id, x.name, x.color]), stageOf(l))}</div>
       ${labelsL().length ? `<p class="lbl">Modelo que le interesa</p><div class="pick">${labelsL().map(b => `<button class="${(l.labelIds || []).includes(b.id) ? 'on' : ''}" data-setm="${esc(b.id)}">${esc(b.name)}</button>`).join('')}</div>` : ''}
+      <button class="btn sec" data-cmpopen="${esc(l.name)}" style="margin-top:12px">${ic('cmp')} Comparar versiones</button>
       <p class="lbl">Origen</p><div class="pick">${pick('setsrc', [...sourcesL().map(x => [x.id, x.name]), ['none', 'Sin origen']], srcOf(l))}</div>
       <p class="lbl">Salesforce</p><div class="card">${sf}</div>
       <p class="lbl">Notas</p>${allNotes.map(n => `<div class="note">${esc(n.text)}<small>${rel(n.at)}</small></div>`).join('') || '<p style="color:var(--mute);margin:0 0 8px">Sin notas todavía.</p>'}
@@ -539,7 +786,7 @@ function cidSheet() {
 // =====================================================================================
 // Navegación y botones
 // =====================================================================================
-const TABS = [['hoy', 'Hoy', 'home'], ['leads', 'Leads', 'board'], ['new', 'Nuevo', 'plus'], ['agenda', 'Agenda', 'cal'], ['mas', 'Más', 'more']];
+const TABS = [['hoy', 'Hoy', 'home'], ['leads', 'Tablero', 'board'], ['new', 'Nuevo', 'plus'], ['agenda', 'Agenda', 'cal'], ['mas', 'Más', 'more']];
 function render() {
   if (!CID) { gateCid(); return; }
   if (!tokenOk() && !file.docs && net.login) { gateLogin(); return; }
@@ -558,6 +805,17 @@ function chosenWhen() { const v = $('#dt') && $('#dt').value; return v ? new Dat
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-open]'); if (!b) return; const d = b.dataset;
   if (d.tab) { ui.tab = d.tab; ui.n = 60; $('#main').scrollTop = 0; render(); return; }
+  if ('partyclose' in d) { const pp = $('#party'); if (pp) pp.remove(); return; }
+  if (d.hoywa) { const l = S.leads[d.hoywa]; if (!l) return; const n = waNum(phoneOf(l)); if (!n) { phoneSheet(d.hoywa); toast('Cargá el número para abrir WhatsApp'); return; } const t = d.mode === 'reply' ? '' : draftOf(l); openWa(n, t); if (t) toast('Revisalo en WhatsApp y apretá enviar'); return; }
+  if (d.otro) { ui.mv = ui.mv || {}; ui.mv[d.otro] = (ui.mv[d.otro] || 0) + 1; render(); return; }
+  if (d.adv) { const l = S.leads[d.adv], nx = l && nextStage(l); if (!nx) return; const was = inClientStage(l); touch(d.adv, x => setStage(x, nx.id), 'Movido a ' + nx.name); if (!was && inClientStage(S.leads[d.adv])) celebrate(S.leads[d.adv]); return; }
+  if ('visopen' in d) { visSheet(); return; }
+  if ('visok' in d) { const v = visCfg(); v.note = false; setVis(v); render(); return; }
+  if ('visall' in d) { setVis({ hide: [], note: false }); render(); toast('Se ven todos los botones'); return; }
+  if ('vissimple' in d) { document.querySelectorAll('#sheet [data-vk]').forEach(x => { x.checked = !SIMPLE_HIDE.includes(x.dataset.vk); }); return; }
+  if ('visallsheet' in d) { document.querySelectorAll('#sheet [data-vk]').forEach(x => { x.checked = true; }); return; }
+  if ('vissave' in d) { const hide = []; document.querySelectorAll('#sheet [data-vk]').forEach(x => { if (!x.checked) hide.push(x.dataset.vk); }); setVis({ hide, note: false }); closeSheet(); render(); toast('Guardado'); return; }
+  if ('theme' in d && b.closest('.pick')) { ls.set('fk_theme', d.theme); applyLook(); onlyOn(b); return; }
   if ('k' in d && b.classList.contains('kpi')) { ui.kf = d.k; ui.n = 60; render(); return; }
   if (d.st) { ui.stage = d.st; ui.q = ''; ui.n = 60; render(); return; }
   if (d.src) { ui.src = d.src; ui.n = 60; render(); return; }
@@ -571,15 +829,19 @@ document.addEventListener('click', e => {
   if ('cid' in d) { if (CID && file.docs !== undefined && $('#hdr').style.display !== 'none') cidSheet(); else { CID = ''; ls.del('fk_cid'); render(); } return; }
   if ('savecid' in d) { const v = $('#cidin').value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) { toast('El código termina en .apps.googleusercontent.com'); return; } (async () => { if (v !== CID) await resetData(); ls.set('fk_cid', v); CID = v; closeSheet(); login(false); })(); return; }
   if (d.copy) { copy(d.copy); return; }
-  if (d.wa) { const n = waNum(phoneOf(S.leads[d.wa] || {})); if (!n) { phoneSheet(d.wa); toast('Cargá el número para abrir WhatsApp'); return; } location.href = 'https://wa.me/' + n; return; }
+  if (d.wa) { const n = waNum(phoneOf(S.leads[d.wa] || {})); if (!n) { phoneSheet(d.wa); toast('Cargá el número para abrir WhatsApp'); return; } openWa(n); return; }
   if (d.call) { const n = waNum(phoneOf(S.leads[d.call] || {})); if (!n) { phoneSheet(d.call); toast('Cargá el número para llamar'); return; } location.href = 'tel:+' + n; return; }
   if (d.done) { hecho(d.done); return; }
   if (d.open) { ficha(d.open); return; }
   if ('close' in d) { closeSheet(); return; }
+  if ('cmpopen' in d) { cmpSheet(d.cmpopen); return; }
+  if ('cmpwa' in d) { const l = S.leads[ui.cmp.lead], n = l && waNum(phoneOf(l)); if (!n || !ui.cmpText) return; ls.set('fk_cmp', ui.cmp.ks.filter(Boolean)); const nm = (l.name || '').split(' ')[0]; openWa(n, (looksLikePhone(l.name) ? '' : nm + ', ') + 'te paso la comparación:\n\n' + ui.cmpText); toast('Revisalo en WhatsApp y apretá enviar'); return; }
+  if ('cmpshare' in d) { ls.set('fk_cmp', ui.cmp.ks.filter(Boolean)); if (navigator.share) navigator.share({ title: 'Comparación', text: ui.cmpText }).catch(() => {}); else copy(ui.cmpText); return; }
+  if ('cmpcopy' in d) { ls.set('fk_cmp', ui.cmp.ks.filter(Boolean)); copy(ui.cmpText); return; }
   if (d.fu) { seguimiento(d.fu); return; }
   if ('addnote' in d) { const t = $('#nt'); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.focus(); } return; }
   if (d.savenote) { const t = $('#nt').value.trim(); if (!t) return; touch(d.savenote, l => (l.notes = l.notes || []).push({ id: uid(), text: t, at: Date.now() }), 'Nota guardada'); return; }
-  if (d.setst) { touch(ui.open, l => setStage(l, d.setst), 'Movido a ' + SC(d.setst).name); return; }
+  if (d.setst) { const n = ui.open, was = S.leads[n] && inClientStage(S.leads[n]); touch(n, l => setStage(l, d.setst), 'Movido a ' + SC(d.setst).name); if (!was && S.leads[n] && inClientStage(S.leads[n])) celebrate(S.leads[n]); return; }
   if (d.setm) { touch(ui.open, l => toggleLabel(l, d.setm)); return; }
   if (d.setsrc) { touch(ui.open, l => { if (d.setsrc === 'none') delete l.source; else l.source = d.setsrc; delete l.srcAuto; }); return; }
   if (d.setphone) { phoneSheet(d.setphone); return; }
@@ -618,8 +880,11 @@ document.addEventListener('click', e => {
   if ('resumen' in d) { const c = heatCfg(); if (!c.saved && !c.hot.length && !c.warm.length) heatConfig(); else resumen(); return; }
   if ('heatcfg' in d) { heatConfig(); return; }
   if (d.hh || d.hw) { const k = d.hh ? 'hh' : 'hw', id = d.hh || d.hw; b.classList.toggle('on'); ui[k] = b.classList.contains('on') ? [...ui[k], id] : ui[k].filter(x => x !== id); return; }
-  if ('heatsave' in d) { ls.set(heatKey(), { hot: ui.hh, warm: ui.hw.filter(x => !ui.hh.includes(x)) }); toast('Columnas guardadas'); resumen(); render(); return; }
-  if ('heatwa' in d) { location.href = 'https://wa.me/?text=' + encodeURIComponent(heatText()); return; }
+  if (d.hset) { b.parentNode.querySelectorAll('button').forEach(x => x.className = x === b ? 'on ' + x.dataset.hset : x.dataset.hset); return; }
+  if ('heatsave' in d) { const hot = [], warm = []; document.querySelectorAll('#sheet .seg').forEach(g => { const v = (g.querySelector('button.on') || {}).dataset; if (v && v.hset === 'hot') hot.push(g.dataset.hcol); else if (v && v.hset === 'warm') warm.push(g.dataset.hcol); }); ls.set(heatKey(), { hot, warm }); toast('Guardado: ' + hot.length + ' caliente' + (hot.length === 1 ? '' : 's') + ', ' + warm.length + ' tibia' + (warm.length === 1 ? '' : 's')); resumen(); render(); return; }
+  if ('heatwa' in d) { openWa('', heatText()); return; }
+  if (d.wapick) { const pref = ls.get('fk_wa', ''); if (!pref) { ls.set('fk_wa', d.wapick); toast('Guardado: ' + WA_NAME[d.wapick]); } closeSheet(); location.href = waUrl(ui.waN, ui.waT, d.wapick); return; }
+  if (d.waset) { ls.set('fk_wa', d.waset); onlyOn(b); toast('WhatsApp: ' + WA_NAME[d.waset]); return; }
   if ('heatshare' in d) { const t = heatText(); if (navigator.share) navigator.share({ title: 'Resumen de leads', text: t }).catch(() => {}); else copy(t); return; }
   if ('heatcopy' in d) { copy(heatText()); return; }
   if (d.sfask) { sfAsk(d.sfask); return; }
@@ -628,7 +893,7 @@ document.addEventListener('click', e => {
   if (d.won) { ganado(d.won); return; }
   if (d.wm) { ui.wm = d.wm; onlyOn(b); return; }
   if ('savewon' in d) {
-    const n = ui.target, del = $('#wdel').checked, post = $('#wpost') && $('#wpost').checked, now = Date.now();
+    const n = ui.target, del = $('#wdel').checked, post = $('#wpost') && $('#wpost').checked, now = Date.now(), wasWon = ((S.leads[n] || {}).outcome || {}).status === 'won';
     const day = new Date(); day.setHours(12, 0, 0, 0);
     dropPostsale(n);
     touch(n, l => {
@@ -643,7 +908,7 @@ document.addEventListener('click', e => {
       (S.cfg.postsale || []).forEach(r => { const dd = new Date(day); dd.setHours(H, 0, 0, 0); dd.setDate(dd.getDate() + (+r.days || 0)); if (dd.getTime() < now - 12 * 3600000) return; putAgenda({ id: uid(), kind: 'reminder', lead: n, title: r.title, notes: 'Postventa', text: '', due: dd.getTime(), status: 'todo', created: now, post: true }); });
       toast('¡Vendido! Postventa agendada');
     }
-    ficha(n); render(); return;
+    ficha(n); render(); if (!wasWon) celebrate(S.leads[n]); return;
   }
   if (d.lost) { perdido(d.lost); return; }
   if (d.lr) { ui.lr = d.lr; onlyOn(b); return; }
@@ -665,6 +930,9 @@ document.addEventListener('click', e => {
   }
 });
 $('#bg').onclick = closeSheet;
+document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && 'bigtxt' in t.dataset) { ls.set('fk_big', t.checked ? 1 : 0); applyLook(); }
+  if (t && t.dataset && 'cmpsel' in t.dataset && ui.cmp) { ui.cmp.ks[+t.dataset.cmpsel] = t.value; drawCmp(); }
+  if (t && t.dataset && 'cmpdiff' in t.dataset && ui.cmp) { ui.cmp.diff = t.checked; ls.set('fk_cmpdiff', t.checked ? 1 : 0); drawCmp(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (CID) render(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(); soon(300); } });
@@ -676,6 +944,7 @@ window.addEventListener('hashchange', () => { if (/(^|[#&])cid=/.test(location.h
 // ---------- arranque ----------
 (async () => {
   readHash();
+  applyLook();
   CID = ls.get('fk_cid', '') || DEFAULT_CLIENT_ID;
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!CID) { render(); return; }
