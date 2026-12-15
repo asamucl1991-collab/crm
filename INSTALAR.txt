@@ -35,3 +35,5 @@ ACTUALIZACIÓN v4 (19/11/2026)
 - El teléfono ya no muestra los leads que sacaste con «Quitar» en la computadora (usa la misma regla que la extensión).
 - Para actualizar: en tu repositorio de GitHub, "Add file" → "Upload files", arrastrá logic.js y sw.js (solo esos dos cambiaron) y "Commit changes".
   En el teléfono cerrá la app y abrila dos veces para que tome la versión nueva.
+
+Versión de la app: 1.2.0 (15/12/2026)
