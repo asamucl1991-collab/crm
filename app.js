@@ -1,10 +1,10 @@
 // FALVKOR — app del teléfono (1.0.0)
 // Lee y escribe el mismo archivo que usa la extensión en la compu: Google Drive → carpeta «CRM Kanban» → crm-datos.json
-// Formato: { v:1, app:'crm-kanban', at, docs: { id: { k, j, t, del } } }   ids: l_<hex del nombre> · a_<id> · cfg · wlast
+// Formato: { v:1, app:'crm-kanban', at, docs: { id: { k, j, t, del } } }   ids: l_<hex del nombre> · a_<id> · cfg · wlast · sfnew
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.2.2';
+const APP_VERSION = '1.3.1';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -32,7 +32,7 @@ const idb = (() => {
 let CID = '', tok = ls.get('fk_tok', null), acct = ls.get('fk_acct', {});
 let file = { id: '', rev: '', docs: null };        // lo último que se bajó de Drive
 let pend = ls.get('fk_pend', {});                   // cambios hechos acá que faltan subir
-let S = { leads: {}, agenda: [], cfg: {}, last: {} };
+let S = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null };
 let net = { busy: false, lastOk: ls.get('fk_lastok', 0), err: '', notFound: false, login: false };
 let ui = { tab: 'hoy', stage: '', q: '', src: 'all', kf: '', wait: false, old: false, n: 60, open: null };
 let installEvt = null;
@@ -226,7 +226,7 @@ async function sync() {
 function build() {
   const docs = Object.assign({}, file.docs || {});
   Object.entries(pend).forEach(([id, w]) => { docs[id] = w; });
-  const n = { leads: {}, agenda: [], cfg: {}, last: {} };
+  const n = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null };
   Object.entries(docs).forEach(([id, d]) => {
     if (!d || d.del) return;
     try {
@@ -234,6 +234,7 @@ function build() {
       else if (d.k === 'agenda') { const a = JSON.parse(d.j); if (a && a.id) n.agenda.push(a); }
       else if (id === 'cfg') n.cfg = JSON.parse(d.j) || {};
       else if (id === 'wlast') n.last = JSON.parse(d.j) || {};
+      else if (id === 'sfnew') n.sfnew = JSON.parse(d.j) || null;
     } catch (e) { /* ilegible: se ignora */ }
   });
   S = n;
@@ -242,7 +243,7 @@ function build() {
 function putLead(l) { pend['l_' + toHex(l.name)] = { k: 'lead', j: JSON.stringify(l), t: Date.now(), del: false }; ls.set('fk_pend', pend); build(); soon(); }
 function putAgenda(a) { pend['a_' + a.id] = { k: 'agenda', j: JSON.stringify(a), t: Date.now(), del: false }; ls.set('fk_pend', pend); build(); soon(); }
 function delAgenda(a) { pend['a_' + a.id] = { k: 'agenda', j: '', t: Date.now(), del: true }; ls.set('fk_pend', pend); build(); soon(); }
-async function resetData() { file = { id: '', rev: '', docs: null }; pend = {}; ls.set('fk_pend', {}); acct = {}; ls.del('fk_acct'); tok = null; ls.del('fk_tok'); S = { leads: {}, agenda: [], cfg: {}, last: {} }; await idb.del('cache'); }
+async function resetData() { file = { id: '', rev: '', docs: null }; pend = {}; ls.set('fk_pend', {}); acct = {}; ls.del('fk_acct'); tok = null; ls.del('fk_tok'); S = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null }; await idb.del('cache'); }
 
 // ---------- acciones sobre un lead (mismas que en la compu) ----------
 function setStage(l, id) { if (l.stageId === id) return; l.stageId = id; l.stageAt = Date.now(); (l.hist = l.hist || []).push({ s: id, at: Date.now() }); }
@@ -563,6 +564,7 @@ function vMas() {
       <div class="row"><span class="ic" style="color:#0369a1">${ic('pc')}</span><span class="tx"><b>Salesforce: ${ask.length ? ask.length + ' pedido' + (ask.length === 1 ? '' : 's') : 'nada pendiente'}</b><span>${ask.length ? esc(ask.slice(0, 6).map(l => l.name).join(', ')) + '. Se cargan cuando la compu tenga WhatsApp Web abierto con FALVKOR.' : 'Los pedís desde la ficha de cada lead.'}</span></span></div>
       <button class="btn sec" data-sync style="margin-top:6px">${ic('sync')} Sincronizar ahora</button>
     </div>
+    ${sfCard()}
     <h2>Para tus clientes</h2><button class="card heatbtn" data-cmpopen=""><span class="ic">${ic('cmp', 22)}</span><span class="tx"><b>Comparar versiones y modelos</b><span>Las diferencias, listas para mandar por WhatsApp</span></span>${ic('more', 20)}</button>
     <h2>Para tu jefe</h2><button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen de calientes y tibios</b><span>Listo para mandar por WhatsApp</span></span>${ic('share', 20)}</button>
     <button class="btn sec" data-heatcfg style="margin-top:8px">Elegir columnas calientes y tibias</button>
@@ -576,6 +578,129 @@ function vMas() {
       <div class="two" style="margin-top:6px"><button class="btn sec" data-switch>Cambiar de cuenta</button><button class="btn sec" data-cid>Código de conexión</button></div>
     </div>
     <p class="demo">FALVKOR para el teléfono · versión ${APP_VERSION}</p></div>`;
+}
+
+// =====================================================================================
+// 1.3.1: candidatos nuevos de Salesforce (el último barrido que hizo FALVKOR en la compu) y primer contacto.
+// El teléfono no entra a Salesforce ni envía mensajes: programa el primer contacto y lo envía FALVKOR en la compu
+// cuando WhatsApp Web está abierto. Pasar a «Trabajando» se hace en la compu.
+const SF_PER = { hoy: 'Hoy', semana: 'Esta semana', mes: 'Este mes', todos: 'Todos' };
+const sfPer = () => SF_PER[ls.get('fk_sfper', '')] ? ls.get('fk_sfper', '') : 'semana';
+function sfFrom(per, now) {
+  const d = new Date(now || Date.now()); d.setHours(0, 0, 0, 0);
+  if (per === 'hoy') return d.getTime();
+  if (per === 'semana') { const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return d.getTime(); }
+  if (per === 'mes') { d.setDate(1); return d.getTime(); }
+  return 0;
+}
+const sfAll = () => ((S.sfnew && Array.isArray(S.sfnew.rows)) ? S.sfnew.rows : []);
+const sfRows = () => { const a = sfFrom(sfPer()); return sfAll().filter(r => !a || (r.fts && r.fts >= a)); };
+const sfOk = r => !!(r.chk && r.chk.st === 'ok');
+const sfFcOf = (r, st) => S.agenda.find(a => a.fc && a.sfId === r.id && a.status === st) || null;
+const sfTargets = () => sfRows().filter(r => !sfOk(r) && !sfFcOf(r, 'todo') && !sfFcOf(r, 'done') && String(r.p || '').replace(/\D/g, '').length >= 11);
+const SF_FIRST_DEF = 'Hola {nombre}, ¿cómo estás?\nMe llamo {vendedor}, soy asesor de ventas de {empresa}.\nMe pongo en contacto porque recibimos tu interés a través de nuestras publicaciones. De antemano, gracias por tu tiempo.\nVi que consultaste por {modelo}. Si querés más información, estoy a tu disposición. Me gustaría asesorarte para tu próximo 0 km.';
+const sfSet = () => (S.cfg && S.cfg.settings) || {};
+const sfTpl = () => ls.get('fk_sftpl', '') || sfSet().sfFirstTpl || SF_FIRST_DEF;
+const sfSeller = () => norm(ls.get('fk_sfseller', '') || sfSet().sfSeller || sfSet().myName || '');
+const sfCompany = () => { const v = ls.get('fk_sfco', null); return norm(v != null ? v : (sfSet().sfCompany != null ? sfSet().sfCompany : 'Diesa Volkswagen')); };
+function sfFirstName(name) {
+  let n = String(name || '').replace(/^\s*(P\s*\.\s*[A-Za-zÁÉÍÓÚáéíóúñÑ]*\.?|Cliente)\s+/i, '').trim();
+  if (!n || /^nn\b/i.test(n) || /^\+?[\d\s()-]{7,}$/.test(n) || /\d{5,}/.test(n)) return '';
+  const w = n.split(/\s+/)[0].replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ'-]/g, '');
+  return w.length < 2 ? '' : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+}
+const sfPretty = m => String(m || '').trim().split(/\s+/).map(w => w.split('-').map(p => ((p.length <= 3 && !/^bi$/i.test(p)) || /[\d/.]/.test(p)) ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join('-')).join(' ');
+function sfModelPhrase(mod) {
+  const raw = String(mod || '').replace(/^\s*(VW|VOLKSWAGEN)\s+/i, '').replace(/\s+/g, ' ').trim();
+  if (!raw || /^(usad|otro|ninguno|-)/i.test(raw)) return '';
+  return (/^(saveiro|amarok)/i.test(raw) ? 'la ' : 'el ') + sfPretty(raw).replace(/^T- ?Cross/i, 'T-Cross');
+}
+function sfMsg(r, tpl) {
+  const first = sfFirstName(r.n), mp = sfModelPhrase(r.mod), seller = sfSeller(), co = sfCompany();
+  let t = String(tpl || sfTpl());
+  t = first ? t.replace(/\{nombre\}/gi, first) : t.replace(/\s*\{nombre\}/gi, '');
+  if (!mp) t = t.replace(/[^.\n!?]*\{modelo\}[^.\n!?]*[.!?]?\s*/gi, '');
+  if (!seller) t = t.replace(/Me llamo \{vendedor\}\s*,\s*soy/gi, 'Soy').replace(/\{vendedor\}\s*,\s*/gi, 'tu ');
+  t = t.replace(/\{modelo\}/gi, mp).replace(/\{vendedor\}/gi, seller).replace(/\{empresa\}/gi, co);
+  return t.split('\n').map(x => x.replace(/\s+([,.?!])/g, '$1').replace(/ {2,}/g, ' ').replace(/^,\s*/, '').trim()).filter(Boolean).join('\n');
+}
+// Mismos horarios que la compu: 15 por día, de 9:00 a 19:00, de 4 a 8 minutos entre uno y otro, sin domingos.
+function sfSlots(taken, count, now, rnd) {
+  const r = rnd || Math.random, gap = () => Math.round((4 + r() * 4) * 60000), out = [], all = (taken || []).slice();
+  const key = t => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
+  for (let d = 0; out.length < count && d < 400; d++) {
+    const day = new Date(now); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() + d);
+    if (day.getDay() === 0) continue;
+    const s0 = new Date(day); s0.setHours(9, 0, 0, 0); const e0 = new Date(day); e0.setHours(19, 0, 0, 0);
+    const k = key(day.getTime()), onDay = all.filter(t => key(t) === k); let n = onDay.length;
+    if (n >= 15) continue;
+    let t = Math.max(s0.getTime() + Math.round(r() * 5 * 60000), now + 2 * 60000);
+    const lastOn = onDay.length ? Math.max(...onDay) : 0;
+    if (lastOn && t < lastOn + 4 * 60000) t = lastOn + gap();
+    while (out.length < count && n < 15 && t <= e0.getTime()) { if (!all.some(x => Math.abs(x - t) < 4 * 60000)) { out.push(t); all.push(t); n++; } t += gap(); }
+  }
+  return out;
+}
+const sfNice = n => String(n || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+function sfStatus(r) {
+  const a = sfFcOf(r, 'todo'); if (a) return { t: 'Primer contacto programado ' + when(a.due), c: 'var(--pri)' };
+  const b = sfFcOf(r, 'done'); if (b || (r.chk && r.chk.fc)) return { t: 'Primer contacto enviado', c: 'var(--wa)' };
+  if (sfOk(r)) return { t: 'Ya le escribiste' + (r.chk.rep ? ' y te respondió' : ''), c: 'var(--wa)' };
+  if (r.chk && r.chk.st === 'old') return { t: 'Tenés un chat viejo, sin mensaje desde que te lo asignaron', c: 'var(--late)' };
+  if (r.chk && r.chk.st === 'none') return { t: 'Sin chat con ese número', c: 'var(--late)' };
+  return { t: 'Sin revisar en WhatsApp', c: 'var(--mute)' };
+}
+function sfCard() {
+  if (!S.sfnew) return '';
+  const rows = sfRows(), pend = rows.filter(r => !sfOk(r) && !sfFcOf(r, 'done')).length;
+  return `<h2>Salesforce</h2><button class="card heatbtn" data-sfopen><span class="ic">${ic('user', 22)}</span><span class="tx"><b>Candidatos nuevos: ${pend} sin contactar</b><span>${esc(SF_PER[sfPer()])} · ${rows.length} en total · barrido ${esc(rel(S.sfnew.at) || '')}</span></span>${ic('more', 20)}</button>`;
+}
+function sfSheet() {
+  const rows = sfRows().slice().sort((a, b) => (b.fts || 0) - (a.fts || 0)), tg = sfTargets(), now = Date.now();
+  const days = r => r.fts ? Math.max(0, Math.floor((now - r.fts) / DAY)) : null;
+  const pendR = rows.filter(r => !sfOk(r) && !sfFcOf(r, 'done')), okR = rows.filter(r => sfOk(r) || sfFcOf(r, 'done'));
+  const item = r => { const s = sfStatus(r), d = days(r), n = waNum(r.p); return `<div class="row" style="align-items:flex-start"><span class="tx"><b>${esc(sfNice(r.n))}</b><span>${esc(r.mod || 'Sin modelo')}${d != null ? ' · asignado ' + (d === 0 ? 'hoy' : d === 1 ? 'ayer' : 'hace ' + d + ' días') : ''}</span><span style="color:${s.c}">${esc(s.t)}</span></span>${n ? `<button class="x" data-sfwa="${esc(n)}" aria-label="Abrir WhatsApp">${ic('wa')}</button>` : ''}</div>`; };
+  openSheet(sheetHead('Candidatos nuevos', `Del último barrido de Salesforce en la compu (${rel(S.sfnew.at)}).`)
+    + `<div class="pick" style="margin-top:10px">${Object.entries(SF_PER).map(([k, t]) => `<button class="${sfPer() === k ? 'on' : ''}" data-sfper="${k}">${t}</button>`).join('')}</div>`
+    + `<button class="btn pri" style="margin-top:14px" data-sffirst ${tg.length ? '' : 'disabled'}>${ic('send')} Primer contacto (${tg.length})</button>`
+    + `<p class="lbl">Sin contactar (${pendR.length})</p><div class="card">${pendR.length ? pendR.map(item).join('') : '<p style="color:var(--mute);margin:0">Ninguno en este período.</p>'}</div>`
+    + `<p class="lbl">Contactados (${okR.length})</p><div class="card">${okR.length ? okR.map(item).join('') : '<p style="color:var(--mute);margin:0">Ninguno todavía.</p>'}</div>`
+    + `<p style="color:var(--mute);font-size:14px">Desde el teléfono podés ver la lista y programar el primer contacto. Los mensajes los envía FALVKOR en la compu, cuando WhatsApp Web está abierto. El barrido, pasar a «Trabajando» y guardar como contactos se hacen en la compu.</p></div>`, 1);
+}
+function sfFirstSheet() {
+  const tg = sfTargets(); ui.sf = { ids: tg.map(r => r.id), pick: new Set(tg.map(r => r.id)) };
+  const tpl = sfTpl();
+  openSheet(sheetHead('Primer contacto', `${tg.length} candidato${tg.length === 1 ? '' : 's'} sin mensaje. Cada renglón sale como un mensaje aparte.`)
+    + `<p class="lbl">Tu nombre</p><input class="in" id="sfseller" value="${esc(sfSeller())}" placeholder="Ej.: Samuel Cabral">`
+    + `<p class="lbl">Empresa</p><input class="in" id="sfco" value="${esc(sfCompany())}">`
+    + `<p class="lbl">Mensajes, uno por renglón</p><textarea class="in" id="sftpl" rows="6">${esc(tpl)}</textarea>`
+    + `<p style="color:var(--mute);font-size:13px;margin:4px 0 0">Podés usar {nombre}, {vendedor}, {empresa} y {modelo}. Máximo 10 renglones.</p>`
+    + `<div class="two" style="margin-top:8px"><button class="btn sec" data-sfapply>Aplicar a todos</button><button class="btn sec" data-sfreset>Texto original</button></div>`
+    + `<p class="lbl">Revisá cada mensaje</p>`
+    + tg.map(r => `<div class="card" style="margin-bottom:10px"><label class="chk" style="margin:0"><input type="checkbox" data-sfpick="${esc(r.id)}" checked> <b>${esc(sfNice(r.n))}</b>&nbsp;<span style="color:var(--mute)">${esc(r.mod || '')}</span></label><textarea class="in" data-sftxt="${esc(r.id)}" rows="5">${esc(sfMsg(r, tpl))}</textarea></div>`).join('')
+    + `<button class="btn pri" data-sfgo style="margin-top:6px">${ic('send')} Programar ${tg.length} (con pausas)</button>`
+    + `<p style="color:var(--mute);font-size:14px">Salen de a uno: 15 por día, de 9:00 a 19:00, con 4 a 8 minutos entre uno y otro, sin domingos. Los envía FALVKOR en la compu cuando WhatsApp Web está abierto; si «Enviar solos» está apagado, quedan escritos para que los envíes vos.</p>`
+    + `<button class="btn sec" data-sfopen style="margin-top:6px">Volver</button></div>`, 1);
+}
+function sfFill() { const t = $('#sftpl').value; document.querySelectorAll('#sheet [data-sftxt]').forEach(x => { const r = sfAll().find(y => y.id === x.dataset.sftxt); if (r) x.value = sfMsg(r, t); }); }
+function sfSaveFields() {
+  const sv = $('#sfseller'), co = $('#sfco'), tp = $('#sftpl');
+  if (sv) ls.set('fk_sfseller', norm(sv.value)); if (co) ls.set('fk_sfco', norm(co.value));
+  if (tp) { const v = tp.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10).join('\n'); ls.set('fk_sftpl', v && v !== (sfSet().sfFirstTpl || SF_FIRST_DEF) ? v : ''); }
+}
+function sfGo() {
+  sfSaveFields();
+  const list = [];
+  document.querySelectorAll('#sheet [data-sftxt]').forEach(x => { const id = x.dataset.sftxt, cb = document.querySelector(`#sheet [data-sfpick="${CSS.escape(id)}"]`), r = sfAll().find(y => y.id === id); const t = x.value.split('\n').map(y => y.trim()).filter(Boolean).slice(0, 10).join('\n'); if (r && cb && cb.checked && t) list.push({ r, t }); });
+  if (!list.length) { toast('Marcá al menos uno'); return; }
+  const taken = S.agenda.filter(a => a.kind === 'message' && a.status === 'todo').map(a => a.due), slots = sfSlots(taken, list.length, Date.now());
+  if (!confirm(`Se va a escribir a ${list.length} candidato${list.length === 1 ? '' : 's'}, de a uno con pausas: desde ${when(slots[0])} hasta ${when(slots[slots.length - 1])}.\n\nLos envía FALVKOR en la compu cuando WhatsApp Web está abierto. ¿Programar?`)) return;
+  list.forEach(({ r, t }, i) => {
+    const lead = r.lead && S.leads[r.lead] ? r.lead : '+' + String(r.p).replace(/\D/g, '');
+    pend['a_' + (r._aid = uid())] = { k: 'agenda', j: JSON.stringify({ id: r._aid, status: 'todo', created: Date.now(), inst: '', lead, kind: 'message', fc: 1, sfId: r.id, title: 'Primer contacto · ' + r.n + (r.mod ? ' · ' + r.mod : ''), notes: 'Programado desde el teléfono', text: t, split: true, maxParts: 10, due: slots[i] }), t: Date.now(), del: false };
+  });
+  ls.set('fk_pend', pend); build(); soon();
+  closeSheet(); render(); toast(`${list.length} primer${list.length === 1 ? '' : 'os'} contacto${list.length === 1 ? '' : 's'} programado${list.length === 1 ? '' : 's'}. El primero: ${when(slots[0])}`);
 }
 
 // =====================================================================================
@@ -820,6 +945,13 @@ document.addEventListener('click', e => {
   if (d.hoywa) { const l = S.leads[d.hoywa]; if (!l) return; const n = waNum(phoneOf(l)); if (!n) { phoneSheet(d.hoywa); toast('Cargá el número para abrir WhatsApp'); return; } const t = d.mode === 'reply' ? '' : draftOf(l); openWa(n, t); if (t) toast('Revisalo en WhatsApp y apretá enviar'); return; }
   if (d.otro) { ui.mv = ui.mv || {}; ui.mv[d.otro] = (ui.mv[d.otro] || 0) + 1; render(); return; }
   if (d.adv) { const l = S.leads[d.adv], nx = l && nextStage(l); if (!nx) return; const was = inClientStage(l); touch(d.adv, x => setStage(x, nx.id), 'Movido a ' + nx.name); if (!was && inClientStage(S.leads[d.adv])) celebrate(S.leads[d.adv]); return; }
+  if ('sfopen' in d) { if ($('#sftpl')) sfSaveFields(); sfSheet(); return; }
+  if (d.sfper) { ls.set('fk_sfper', d.sfper); sfSheet(); render(); return; }
+  if ('sffirst' in d) { sfFirstSheet(); return; }
+  if ('sfapply' in d) { sfSaveFields(); sfFill(); toast('Aplicado a todos'); return; }
+  if ('sfreset' in d) { $('#sftpl').value = sfSet().sfFirstTpl || SF_FIRST_DEF; ls.set('fk_sftpl', ''); sfFill(); return; }
+  if ('sfgo' in d) { sfGo(); return; }
+  if (d.sfwa) { openWa(d.sfwa); return; }
   if ('visopen' in d) { visSheet(); return; }
   if ('visok' in d) { const v = visCfg(); v.note = false; setVis(v); render(); return; }
   if ('visall' in d) { setVis({ hide: [], note: false }); render(); toast('Se ven todos los botones'); return; }
