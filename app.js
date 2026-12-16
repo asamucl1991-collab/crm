@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -624,20 +624,27 @@ function sfMsg(r, tpl) {
   t = t.replace(/\{modelo\}/gi, mp).replace(/\{vendedor\}/gi, seller).replace(/\{empresa\}/gi, co);
   return t.split('\n').map(x => x.replace(/\s+([,.?!])/g, '$1').replace(/ {2,}/g, ' ').replace(/^,\s*/, '').trim()).filter(Boolean).join('\n');
 }
-// Mismos horarios que la compu: 15 por día, de 9:00 a 19:00, de 4 a 8 minutos entre uno y otro, sin domingos.
+// (1.3.2) Mismos horarios que eligió el vendedor en FALVKOR de la compu (Ajustes → sfFirstTime); si no eligió, 15 por día, de 9:00 a 19:00, 4 a 8 minutos, sin domingos.
+function sfTm() {
+  const x = Object.assign({ from: 9, to: 19, perDay: 15, gapMin: 4, gapMax: 8, sunday: false }, sfSet().sfFirstTime || {});
+  const n = (v, d, lo, hi) => { v = Math.round(+v); return isNaN(v) ? d : Math.min(hi, Math.max(lo, v)); };
+  const r = { from: n(x.from, 9, 0, 23), to: n(x.to, 19, 1, 24), perDay: n(x.perDay, 15, 1, 200), gapMin: n(x.gapMin, 4, 1, 600), gapMax: n(x.gapMax, 8, 1, 600), sunday: !!x.sunday };
+  if (r.to <= r.from) r.to = Math.min(24, r.from + 1);
+  if (r.gapMax < r.gapMin) r.gapMax = r.gapMin;
+  return r;
+}
+const sfTmTxt = () => { const o = sfTm(); return `${o.perDay} por día, de ${o.from}:00 a ${o.to}:00, con ${o.gapMin} a ${o.gapMax} minutos entre uno y otro${o.sunday ? '' : ', sin domingos'}`; };
 function sfSlots(taken, count, now, rnd) {
-  const r = rnd || Math.random, gap = () => Math.round((4 + r() * 4) * 60000), out = [], all = (taken || []).slice();
+  const o = sfTm(), r = rnd || Math.random, gap = () => Math.round((o.gapMin + r() * (o.gapMax - o.gapMin)) * 60000), out = [], all = (taken || []).slice();
   const key = t => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
   for (let d = 0; out.length < count && d < 400; d++) {
     const day = new Date(now); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() + d);
-    if (day.getDay() === 0) continue;
-    const s0 = new Date(day); s0.setHours(9, 0, 0, 0); const e0 = new Date(day); e0.setHours(19, 0, 0, 0);
+    if (!o.sunday && day.getDay() === 0) continue;
+    const s0 = new Date(day); s0.setHours(o.from, 0, 0, 0); const e0 = new Date(day); e0.setHours(o.to, 0, 0, 0);
     const k = key(day.getTime()), onDay = all.filter(t => key(t) === k); let n = onDay.length;
-    if (n >= 15) continue;
+    if (n >= o.perDay) continue;
     let t = Math.max(s0.getTime() + Math.round(r() * 5 * 60000), now + 2 * 60000);
-    const lastOn = onDay.length ? Math.max(...onDay) : 0;
-    if (lastOn && t < lastOn + 4 * 60000) t = lastOn + gap();
-    while (out.length < count && n < 15 && t <= e0.getTime()) { if (!all.some(x => Math.abs(x - t) < 4 * 60000)) { out.push(t); all.push(t); n++; } t += gap(); }
+    while (out.length < count && n < o.perDay && t <= e0.getTime()) { if (!all.some(x => Math.abs(x - t) < o.gapMin * 60000)) { out.push(t); all.push(t); n++; } t += gap(); }
   }
   return out;
 }
@@ -679,7 +686,7 @@ function sfFirstSheet() {
     + `<p class="lbl">Revisá cada mensaje</p>`
     + tg.map(r => `<div class="card" style="margin-bottom:10px"><label class="chk" style="margin:0"><input type="checkbox" data-sfpick="${esc(r.id)}" checked> <b>${esc(sfNice(r.n))}</b>&nbsp;<span style="color:var(--mute)">${esc(r.mod || '')}</span></label><textarea class="in" data-sftxt="${esc(r.id)}" rows="5">${esc(sfMsg(r, tpl))}</textarea></div>`).join('')
     + `<button class="btn pri" data-sfgo style="margin-top:6px">${ic('send')} Programar ${tg.length} (con pausas)</button>`
-    + `<p style="color:var(--mute);font-size:14px">Salen de a uno: 15 por día, de 9:00 a 19:00, con 4 a 8 minutos entre uno y otro, sin domingos. Los envía FALVKOR en la compu cuando WhatsApp Web está abierto; si «Enviar solos» está apagado, quedan escritos para que los envíes vos.</p>`
+    + `<p style="color:var(--mute);font-size:14px">Salen de a uno: ${esc(sfTmTxt())}. Los horarios se cambian en FALVKOR de la compu, en «Primer contacto» → «Horarios de envío». Los envía FALVKOR en la compu cuando WhatsApp Web está abierto; si «Enviar solos» está apagado, quedan escritos para que los envíes vos.</p>`
     + `<button class="btn sec" data-sfopen style="margin-top:6px">Volver</button></div>`, 1);
 }
 function sfFill() { const t = $('#sftpl').value; document.querySelectorAll('#sheet [data-sftxt]').forEach(x => { const r = sfAll().find(y => y.id === x.dataset.sftxt); if (r) x.value = sfMsg(r, t); }); }
