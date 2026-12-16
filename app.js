@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -685,7 +685,7 @@ function sfFirstSheet() {
     + `<div class="two" style="margin-top:8px"><button class="btn sec" data-sfapply>Aplicar a todos</button><button class="btn sec" data-sfreset>Texto original</button></div>`
     + `<p class="lbl">Revisá cada mensaje</p>`
     + tg.map(r => `<div class="card" style="margin-bottom:10px"><label class="chk" style="margin:0"><input type="checkbox" data-sfpick="${esc(r.id)}" checked> <b>${esc(sfNice(r.n))}</b>&nbsp;<span style="color:var(--mute)">${esc(r.mod || '')}</span></label><textarea class="in" data-sftxt="${esc(r.id)}" rows="5">${esc(sfMsg(r, tpl))}</textarea></div>`).join('')
-    + `<button class="btn pri" data-sfgo style="margin-top:6px">${ic('send')} Programar ${tg.length} (con pausas)</button>`
+    + `<button class="btn pri" data-sfprog style="margin-top:6px">${ic('send')} Programar ${tg.length} (con pausas)</button>`
     + `<p style="color:var(--mute);font-size:14px">Salen de a uno: ${esc(sfTmTxt())}. Los horarios se cambian en FALVKOR de la compu, en «Primer contacto» → «Horarios de envío». Los envía FALVKOR en la compu cuando WhatsApp Web está abierto; si «Enviar solos» está apagado, quedan escritos para que los envíes vos.</p>`
     + `<button class="btn sec" data-sfopen style="margin-top:6px">Volver</button></div>`, 1);
 }
@@ -957,7 +957,7 @@ document.addEventListener('click', e => {
   if ('sffirst' in d) { sfFirstSheet(); return; }
   if ('sfapply' in d) { sfSaveFields(); sfFill(); toast('Aplicado a todos'); return; }
   if ('sfreset' in d) { $('#sftpl').value = sfSet().sfFirstTpl || SF_FIRST_DEF; ls.set('fk_sftpl', ''); sfFill(); return; }
-  if ('sfgo' in d) { sfGo(); return; }
+  if ('sfprog' in d) { sfGo(); return; }   // (1.3.3) antes era data-sfgo y tapaba «Mandar a cargar» a Salesforce
   if (d.sfwa) { openWa(d.sfwa); return; }
   if ('visopen' in d) { visSheet(); return; }
   if ('visok' in d) { const v = visCfg(); v.note = false; setVis(v); render(); return; }
