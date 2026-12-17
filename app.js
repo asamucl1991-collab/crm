@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.7';
+const APP_VERSION = '1.3.8';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -32,7 +32,7 @@ const idb = (() => {
 let CID = '', tok = ls.get('fk_tok', null), acct = ls.get('fk_acct', {});
 let file = { id: '', rev: '', docs: null };        // lo último que se bajó de Drive
 let pend = ls.get('fk_pend', {});                   // cambios hechos acá que faltan subir
-let S = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null };
+let S = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null, pics: {} };
 let net = { busy: false, lastOk: ls.get('fk_lastok', 0), err: '', notFound: false, login: false };
 let ui = { tab: 'hoy', stage: '', q: '', src: 'all', kf: '', wait: false, old: false, n: 60, open: null };
 let installEvt = null;
@@ -226,7 +226,7 @@ async function sync() {
 function build() {
   const docs = Object.assign({}, file.docs || {});
   Object.entries(pend).forEach(([id, w]) => { docs[id] = w; });
-  const n = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null };
+  const n = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null, pics: {} };
   Object.entries(docs).forEach(([id, d]) => {
     if (!d || d.del) return;
     try {
@@ -235,6 +235,7 @@ function build() {
       else if (id === 'cfg') n.cfg = JSON.parse(d.j) || {};
       else if (id === 'wlast') n.last = JSON.parse(d.j) || {};
       else if (id === 'sfnew') n.sfnew = JSON.parse(d.j) || null;
+      else if (d.k === 'pic' || id.slice(0, 2) === 'p_') { const v = JSON.parse(d.j); if (typeof v === 'string') n.pics[id.slice(2)] = v; }   // (1.3.8) foto del auto que subió la compu
     } catch (e) { /* ilegible: se ignora */ }
   });
   S = n;
@@ -243,7 +244,7 @@ function build() {
 function putLead(l) { pend['l_' + toHex(l.name)] = { k: 'lead', j: JSON.stringify(l), t: Date.now(), del: false }; ls.set('fk_pend', pend); build(); soon(); }
 function putAgenda(a) { pend['a_' + a.id] = { k: 'agenda', j: JSON.stringify(a), t: Date.now(), del: false }; ls.set('fk_pend', pend); build(); soon(); }
 function delAgenda(a) { pend['a_' + a.id] = { k: 'agenda', j: '', t: Date.now(), del: true }; ls.set('fk_pend', pend); build(); soon(); }
-async function resetData() { file = { id: '', rev: '', docs: null }; pend = {}; ls.set('fk_pend', {}); acct = {}; ls.del('fk_acct'); tok = null; ls.del('fk_tok'); S = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null }; await idb.del('cache'); }
+async function resetData() { file = { id: '', rev: '', docs: null }; pend = {}; ls.set('fk_pend', {}); acct = {}; ls.del('fk_acct'); tok = null; ls.del('fk_tok'); S = { leads: {}, agenda: [], cfg: {}, last: {}, sfnew: null, pics: {} }; await idb.del('cache'); }
 
 // ---------- acciones sobre un lead (mismas que en la compu) ----------
 function setStage(l, id) { if (l.stageId === id) return; l.stageId = id; l.stageAt = Date.now(); (l.hist = l.hist || []).push({ s: id, at: Date.now() }); }
@@ -353,7 +354,7 @@ function followMsg(o) {
   const hi = n ? pk(HI, k + 1).replace('{n}', n) : pk(['Hola, ¿cómo estás?', 'Hola, ¿cómo andás?'], k + 1);
   return pk(list, k).replace('{hi}', hi).replace(/\{el\}/g, (fem ? 'la ' : 'el ') + m).replace(/\{del\}/g, (fem ? 'de la ' : 'del ') + m);
 }
-const modelOf = l => { const b = labelsL().find(x => x.id === (l.labelIds || [])[0]); return b ? { name: b.name, color: b.color || '#2F5DA8' } : null; };
+const modelOf = l => { const b = labelsL().find(x => x.id === (l.labelIds || [])[0]); return b ? { id: b.id, name: b.name, color: b.color || '#2F5DA8' } : null; };
 const pagoOf = l => { const f = (S.cfg.fields || []).find(x => /pago/i.test(x.name || '')); return f ? (l.fields || {})[f.id] || '' : ''; };
 // el texto sugerido no se guarda en el lead: «Otro texto» solo cambia lo que ves en este teléfono
 function draftOf(l) {
@@ -371,6 +372,8 @@ const CAR = {
 const carKind = name => /amarok|saveiro|hilux|ranger|frontier|strada|toro|s10|pick/i.test(name || '') ? 'pickup' : /polo|virtus|jetta|vento|voyage|gol\b|passat|sed[aá]n|up!?$/i.test(name || '') ? 'sedan' : 'suv';
 const safeColor = c => /^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '#7C8798';
 function carSvg(m, w, big) {
+  const pic = m && m.id && S.pics && S.pics[m.id];
+  if (typeof pic === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(pic)) return `<img class="car pic" src="${pic}" alt="" width="${w}" height="${Math.round(w * .45)}" style="object-fit:contain">`;
   const k = CAR[carKind(m && m.name)], c = safeColor(m && m.color);
   return `<svg class="car" width="${w}" height="${Math.round(w * .45)}" viewBox="0 0 200 90" aria-hidden="true">${big ? '<ellipse cx="100" cy="80" rx="88" ry="5" fill="rgba(0,0,0,.18)"/>' : ''}<path d="${k.body}" fill="${c}"/><path d="${k.win1}" fill="rgba(255,255,255,.62)"/><path d="${k.win2}" fill="rgba(255,255,255,.62)"/><circle cx="${k.w1}" cy="66" r="14" fill="#1F2937"/><circle cx="${k.w2}" cy="66" r="14" fill="#1F2937"/><circle cx="${k.w1}" cy="66" r="6" fill="#CBD5E1"/><circle cx="${k.w2}" cy="66" r="6" fill="#CBD5E1"/></svg>`;
 }
@@ -406,7 +409,19 @@ function streakDays() {
   return n;
 }
 const goalSales = () => +((S.cfg.goals || {}).sales) || 0;
-const nextStage = l => { const st = stagesL().filter(x => !/perdid/i.test(x.name)), i = st.findIndex(x => x.id === stageOf(l)); return i >= 0 && i < st.length - 1 ? st[i + 1] : null; };
+// Mismo orden que FALVKOR 3.9.0 de la compu: etapas de venta en el orden de la lista; Revividos vuelve a Contactados; las de aparte van a Trabajando.
+const stTypeOf = s => !s ? 'sale' : ['sale', 'recycle', 'aside'].includes(s.type) ? s.type : /revivid|reactivad|recicl/i.test(s.name) ? 'recycle' : /adelante|usad|solo consulta/i.test(s.name) ? 'aside' : 'sale';
+const saleSeq = () => stagesL().filter(x => stTypeOf(x) === 'sale' && !/perdid/i.test(x.name));
+const findSt = re => stagesL().find(x => re.test(x.name));
+const nextStage = l => {
+  const s = SC(stageOf(l)), seq = saleSeq(), ty = stTypeOf(s);
+  if (!seq.length) return null;
+  if (ty === 'recycle') return findSt(/contactad/i) || seq[1] || seq[0];
+  if (ty === 'aside') return findSt(/trabajand/i) || seq[2] || seq[seq.length - 1];
+  if (/perdid/i.test(s.name) || /ganad|client/i.test(s.name)) return null;
+  const i = seq.findIndex(x => x.id === s.id);
+  return i >= 0 && i < seq.length - 1 ? seq[i + 1] : null;
+};
 
 // festejo (no cambia ningún dato, solo se ve)
 function celebrate(l) {
