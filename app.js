@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.6';
+const APP_VERSION = '1.3.7';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -446,7 +446,7 @@ const installBanner = () => installEvt ? `<div class="banner">${ic('down')}<span
 
 function leadCard(l, acts) {
   const s = SC(stageOf(l)), p = pendingOf(l), a = lastOf(l), labs = (l.labelIds || []).map(labelName).filter(Boolean);
-  const sfc = l.sf ? '<span class="chip wa">En Salesforce</span>' : l.sfAsk ? (l.sfAsk.err ? '<span class="chip late">Salesforce: no se pudo</span>' : '<span class="chip warn">Salesforce: en la compu</span>') : '';
+  const sfc = l.sf ? '<span class="chip wa">En Salesforce</span>' : l.sfAsk ? (l.sfAsk.err ? '<span class="chip late">Salesforce: no se pudo</span>' : l.sfAsk.wait === 'login' ? '<span class="chip warn">Salesforce: falta iniciar sesión</span>' : '<span class="chip warn">Salesforce: en la compu</span>') : '';
   const out = l.outcome ? (l.outcome.status === 'won' ? '<span class="chip wa">Vendido</span>' : '<span class="chip late">Perdido</span>') : '';
   return `<div class="card"><button class="lead" data-open="${esc(l.name)}">
     ${show('car') ? `<span class="cartile">${carSvg(modelOf(l), 56)}</span>` : `<span class="av" style="background:${esc(s.color || '#4aa8d8')}">${esc(ini(l.name))}</span>`}
@@ -568,6 +568,7 @@ function vMas() {
       <button class="btn sec" data-sync style="margin-top:6px">${ic('sync')} Sincronizar ahora</button>
     </div>
     ${sfCard()}
+    ${sfMissCard()}
     <h2>Para tus clientes</h2><button class="card heatbtn" data-cmpopen=""><span class="ic">${ic('cmp', 22)}</span><span class="tx"><b>Comparar versiones y modelos</b><span>Las diferencias, listas para mandar por WhatsApp</span></span>${ic('more', 20)}</button>
     <h2>Para tu jefe</h2><button class="card heatbtn" data-jefeopen><span class="ic">${ic('send', 22)}</span><span class="tx"><b>Resumen para gerencia</b><span>Tus clientes a tu pestaña del tablero de gerencia. Revisás y editás antes.</span></span>${ic('more', 20)}</button>
     <button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen de calientes y tibios</b><span>Listo para mandar por WhatsApp</span></span>${ic('share', 20)}</button>
@@ -665,6 +666,39 @@ function sfCard() {
   if (!S.sfnew) return '';
   const rows = sfRows(), pend = rows.filter(r => !sfOk(r) && !sfFcOf(r, 'done')).length;
   return `<h2>Salesforce</h2><button class="card heatbtn" data-sfopen><span class="ic">${ic('user', 22)}</span><span class="tx"><b>Candidatos nuevos: ${pend} sin contactar</b><span>${esc(SF_PER[sfPer()])} · ${rows.length} en total · barrido ${esc(rel(S.sfnew.at) || '')}</span></span>${ic('more', 20)}</button>`;
+}
+// 1.3.7: «Faltan en Salesforce». Lista los leads abiertos que todavía no están en Salesforce y los manda juntos
+// a la compu (cada uno queda con l.sfAsk, igual que «Cargar a Salesforce» de la ficha). La compu los carga en tanda.
+const SFM_PER = { mes: 'Este mes', tres: 'Últimos 3 meses', todos: 'Todos' };
+const sfmPer = () => SFM_PER[ls.get('fk_sfmper', '')] ? ls.get('fk_sfmper', '') : 'mes';
+function sfMissAll() {
+  const per = sfmPer(), d = new Date(); d.setHours(0, 0, 0, 0);
+  if (per === 'mes') d.setDate(1); else if (per === 'tres') d.setMonth(d.getMonth() - 3);
+  const from = per === 'todos' ? 0 : d.getTime();
+  return visible().filter(l => !l.sf && !l.sfAsk && !l.outcome && !l.noFollow && !isClientStage(l) && (per === 'todos' || (!l.initial && (l.created || 0) >= from)))
+    .sort((a, b) => (b.created || 0) - (a.created || 0));
+}
+const sfAsked = () => visible().filter(l => l.sfAsk && !l.sf);
+function sfMissCard() {
+  if (!file.docs) return '';
+  const n = sfMissAll().length, w = sfAsked(), wl = w.filter(l => l.sfAsk.wait === 'login' && !l.sfAsk.err).length;
+  return `<button class="card heatbtn" data-sfmiss style="margin-top:10px"><span class="ic">${ic('pc', 22)}</span><span class="tx"><b>Faltan en Salesforce: ${n}</b><span>${wl ? 'Esperando que inicies sesión en Salesforce en la compu · ' : ''}${esc(SFM_PER[sfmPer()])}. Elegís cuáles y los carga la compu, todos juntos.</span></span>${ic('more', 20)}</button>`;
+}
+function sfMissSheet(keep) {
+  const all = sfMissAll(), labs = l => (l.labelIds || []).map(labelName).filter(Boolean);
+  if (!keep || !ui.sfm) ui.sfm = all.filter(l => labs(l).length).map(l => l.name);
+  ui.sfm = ui.sfm.filter(n => all.some(l => l.name === n));
+  const w = sfAsked(), wl = w.filter(l => l.sfAsk.wait === 'login' && !l.sfAsk.err).length, we = w.filter(l => l.sfAsk.err).length;
+  const item = l => { const lb = labs(l), on = ui.sfm.includes(l.name); return `<button class="row sfmrow${on ? ' on' : ''}" data-sfmt="${esc(l.name)}" style="width:100%;text-align:left;background:none;border:0;padding:10px 4px;cursor:pointer"><span class="ic" style="color:${on ? 'var(--wa)' : 'var(--mute)'}">${ic(on ? 'check' : 'plus', 20, 2.4)}</span><span class="tx"><b>${esc(l.name)}</b><span>${esc(lb.join(', ') || 'Sin modelo: elegilo en la ficha')} · ${esc(srcName(srcOf(l)))}${l.created && !l.initial ? ' · ' + esc(rel(l.created)) : ''}</span></span></button>`; };
+  openSheet(sheetHead('Faltan en Salesforce', 'Leads abiertos que todavía no cargaste. Marcá los que querés y la compu los carga todos juntos.')
+    + `<div class="pick" style="margin-top:10px">${Object.entries(SFM_PER).map(([k, t]) => `<button class="${sfmPer() === k ? 'on' : ''}" data-sfmper="${k}">${t}</button>`).join('')}</div>`
+    + (wl ? `<div class="err" style="background:var(--warnsoft,#fff4e0);color:inherit">${wl} pedido${wl === 1 ? '' : 's'} esperando que inicies sesión en Salesforce en la compu.</div>` : '')
+    + (w.length ? `<p style="color:var(--mute);font-size:14px;margin:10px 0 0">Ya pedidos: ${w.length}${we ? ' (' + we + ' no se pudieron; los ves en su ficha)' : ''}.</p>` : '')
+    + (all.length ? `<div class="two" style="margin-top:12px"><button class="btn sec" data-sfmall="1">Marcar todos</button><button class="btn sec" data-sfmall="0">Ninguno</button></div>
+       <div class="card" style="margin-top:10px">${all.slice(0, 300).map(item).join('')}</div>
+       <p style="color:var(--mute);font-size:14px">Crear y convertir en Salesforce no se puede deshacer. Los que no tienen modelo quedan sin marcar.</p>
+       <button class="btn pri" data-sfmgo style="margin-top:4px" ${ui.sfm.length ? '' : 'disabled'}>${ic('pc')} Mandar ${ui.sfm.length} a la compu</button>`
+      : `<p class="empty">No falta ninguno en este período.</p>`) + `</div>`, true);
 }
 function sfSheet() {
   const rows = sfRows().slice().sort((a, b) => (b.fts || 0) - (a.fts || 0)), tg = sfTargets(), now = Date.now();
@@ -829,7 +863,7 @@ function ficha(name) {
   const allNotes = [...notes, ...fuNotes].sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 12);
   const sf = l.sf ? `<div class="sf"><span class="ic">${ic('check', 22, 2.5)}</span><span><b>Ya está en Salesforce</b><span>${l.sf.at ? 'Cargado ' + rel(l.sf.at) : 'Cargado desde la compu'}</span></span></div>`
     : l.sfAsk && l.sfAsk.err ? `<div class="sf"><span class="ic" style="background:var(--latesoft);color:var(--late)">${ic('alert', 22)}</span><span><b>La compu no lo pudo cargar</b><span>${esc(l.sfAsk.err)}</span></span></div><button class="btn sec" style="margin-top:12px" data-sfask="${esc(l.name)}">Intentar de nuevo</button>`
-    : l.sfAsk ? `<div class="sf"><span class="ic">${ic('pc', 22)}</span><span><b>${l.sfAsk.taken ? 'La compu lo está cargando' : 'Esperando a la compu'}</b><span>Pedido ${rel(l.sfAsk.at)}. Se carga cuando la compu tenga WhatsApp Web abierto con FALVKOR.</span></span></div><button class="chip btn" style="margin-top:10px" data-sfcancel="${esc(l.name)}">Cancelar el pedido</button>`
+    : l.sfAsk ? `<div class="sf"><span class="ic">${ic('pc', 22)}</span><span><b>${l.sfAsk.wait === 'login' ? 'Esperando que inicies sesión en Salesforce en la compu' : l.sfAsk.taken ? 'La compu lo está cargando' : 'Esperando a la compu'}</b><span>Pedido ${rel(l.sfAsk.at)}. ${l.sfAsk.wait === 'login' ? 'Abrí Salesforce en la compu e iniciá sesión; después se carga solo.' : 'Se carga cuando la compu tenga WhatsApp Web abierto con FALVKOR.'}</span></span></div><button class="chip btn" style="margin-top:10px" data-sfcancel="${esc(l.name)}">Cancelar el pedido</button>`
     : `<div class="sf"><span class="ic">${ic('cloud', 22)}</span><span><b>Todavía no está en Salesforce</b><span>Tocá el botón y lo carga tu compu.</span></span></div><button class="btn pri" style="margin-top:12px" data-sfask="${esc(l.name)}">Cargar a Salesforce</button>`;
   const outc = l.outcome ? `<div class="card"><div class="row"><span class="ic" style="color:${l.outcome.status === 'won' ? 'var(--wa)' : 'var(--late)'}">${ic(l.outcome.status === 'won' ? 'check' : 'x')}</span><span class="tx"><b>${l.outcome.status === 'won' ? 'Vendido' : 'Perdido'} · ${new Date(l.outcome.at).toLocaleDateString('es-PY')}</b><span>${esc(l.outcome.reason || l.outcome.note || '')}</span></span></div><button class="btn sec" data-reopen="${esc(l.name)}">Reabrir lead</button></div>`
     : `<div class="two"><button class="btn win" data-won="${esc(l.name)}">Vendido</button><button class="btn lose" data-lost="${esc(l.name)}">Perdido</button></div>`;
@@ -1047,6 +1081,11 @@ document.addEventListener('click', e => {
   if (d.waset) { ls.set('fk_wa', d.waset); onlyOn(b); toast('WhatsApp: ' + WA_NAME[d.waset]); return; }
   if ('heatshare' in d) { const t = heatText(); if (navigator.share) navigator.share({ title: 'Resumen de leads', text: t }).catch(() => {}); else copy(t); return; }
   if ('heatcopy' in d) { copy(heatText()); return; }
+  if ('sfmiss' in d) { sfMissSheet(false); return; }
+  if (d.sfmper) { ls.set('fk_sfmper', d.sfmper); sfMissSheet(false); return; }
+  if (d.sfmt) { const n = d.sfmt; ui.sfm = ui.sfm.includes(n) ? ui.sfm.filter(x => x !== n) : [...ui.sfm, n]; const sc = () => $('#sheet .sbody') || $('#sheet'), st = sc().scrollTop; sfMissSheet(true); sc().scrollTop = st; return; }
+  if (d.sfmall) { ui.sfm = d.sfmall === '1' ? sfMissAll().map(l => l.name) : []; const sc = () => $('#sheet .sbody') || $('#sheet'), st = sc().scrollTop; sfMissSheet(true); sc().scrollTop = st; return; }
+  if ('sfmgo' in d) { const ns = (ui.sfm || []).filter(n => S.leads[n] && !S.leads[n].sf); if (!ns.length) return; const now = Date.now(); ns.forEach(n => { const l = S.leads[n]; l.sfAsk = { at: now, batch: 1 }; putLead(l); }); ui.sfm = []; closeSheet(); toast(ns.length + ' pedido' + (ns.length === 1 ? '' : 's') + ' a la compu. Se cargan cuando tenga WhatsApp Web abierto con FALVKOR'); render(); return; }
   if (d.sfask) { sfAsk(d.sfask); return; }
   if (d.sfgo) { const n = d.sfgo; touch(n, l => { l.sfAsk = { at: Date.now() }; }, 'Pedido. La compu lo carga cuando tenga WhatsApp Web abierto'); ficha(n); return; }
   if (d.sfcancel) { touch(d.sfcancel, l => { delete l.sfAsk; }, 'Pedido cancelado'); return; }
