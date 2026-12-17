@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.5';
+const APP_VERSION = '1.3.6';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -569,7 +569,7 @@ function vMas() {
     </div>
     ${sfCard()}
     <h2>Para tus clientes</h2><button class="card heatbtn" data-cmpopen=""><span class="ic">${ic('cmp', 22)}</span><span class="tx"><b>Comparar versiones y modelos</b><span>Las diferencias, listas para mandar por WhatsApp</span></span>${ic('more', 20)}</button>
-    <h2>Para tu jefe</h2><button class="card heatbtn" data-jefeopen><span class="ic">${ic('send', 22)}</span><span class="tx"><b>Enviar al jefe</b><span>Tus clientes a tu pestaña de su tablero. Revisás y editás antes.</span></span>${ic('more', 20)}</button>
+    <h2>Para tu jefe</h2><button class="card heatbtn" data-jefeopen><span class="ic">${ic('send', 22)}</span><span class="tx"><b>Resumen para gerencia</b><span>Tus clientes a tu pestaña del tablero de gerencia. Revisás y editás antes.</span></span>${ic('more', 20)}</button>
     <button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen de calientes y tibios</b><span>Listo para mandar por WhatsApp</span></span>${ic('share', 20)}</button>
     <button class="btn sec" data-heatcfg style="margin-top:8px">Elegir columnas calientes y tibias</button>
     <h2>Embudo de leads activos</h2><div class="card bars">${stagesL().map(s => { const c = open.filter(l => stageOf(l) === s.id).length; return `<div class="br"><div><span>${esc(s.name)}</span><b>${c}</b></div><p><span style="width:${Math.max(3, c / tot * 100)}%;background:${esc(s.color || '#999')}"></span></p></div>`; }).join('')}</div>
@@ -1244,12 +1244,12 @@ function jefeSheet() {
       ${fld('¿Qué pasó?', `<input class="in jin" data-jq="${esc(l.name)}" value="${esc(q)}" placeholder="Ej.: pidió cotización del Tera HL">`)}</div>`; };
   const tabN = `${nuevos.length ? `<div class="two" style="margin:4px 0 8px"><button class="chip btn" data-jall="1">Marcar todos</button><button class="chip btn" data-jall="0">Desmarcar todos</button></div><div class="card jlist">${nuevos.map(rowN).join('')}</div>` : `<p style="color:var(--mute)">No tenés clientes nuevos para mandar.</p>`}
     ${sinTemp ? `<p style="color:var(--mute);font-size:14px">${sinTemp} lead${sinTemp === 1 ? '' : 's'} abierto${sinTemp === 1 ? '' : 's'} sin temperatura. Para que aparezcan acá, marcá Caliente, Tibio o Frío en su ficha, o elegí qué columnas son calientes y tibias.</p>` : ''}
-    <button class="btn pri" data-jsend ${selN && vend ? '' : 'disabled'} style="margin-top:12px">${ic('send')} Enviar ${selN} al jefe</button>
+    <button class="btn pri" data-jsend ${selN && vend ? '' : 'disabled'} style="margin-top:12px">${ic('send')} Enviar ${selN} a gerencia</button>
     <p style="color:var(--mute);font-size:13.5px;margin-top:8px">Cada uno entra como «+ Cliente» en tu pestaña del tablero. Si lo mandás dos veces, le aparece repetido.</p>`;
   const tabV = `${nov.length ? `<div class="card jlist">${nov.map(rowV).join('')}</div>` : `<p style="color:var(--mute)">Nada cambió desde lo último que le mandaste.</p>`}
     <button class="btn pri" disabled style="margin-top:12px">${ic('send')} Enviar novedades</button>
     <p style="color:var(--mute);font-size:13.5px;margin-top:8px">${JF_NOVEDADES ? '' : 'Todavía no se pueden mandar: el tablero de tu jefe no tiene dónde recibir novedades y le aparecerían como clientes repetidos. Cuando lo agregue, este botón se prende. Mientras, acá ves qué cambió.'}</p>`;
-  openSheet(sheetHead('Enviar al jefe', 'Van a tu pestaña del tablero «Clientes pendientes». Revisá y corregí antes de mandar.') + `
+  openSheet(sheetHead('Resumen para gerencia', 'Van a tu pestaña del tablero «Clientes pendientes». Revisá y corregí antes de mandar.') + `
     <div class="card jvend" style="margin-top:12px"><div class="jtop"><span class="tx"><b>${vend ? esc(vend) : 'Elegí tu nombre'}</b><span>Vendedor en el formulario de tu jefe</span></span>${vend ? `<button class="chip btn" data-jvp>${ui.jvp ? 'Cerrar' : 'Cambiar'}</button>` : ''}</div>
     ${!vend || ui.jvp ? `<div class="pick" style="margin-top:10px">${pick('jvend', JF_VEND.map(v => [v, v]), vend)}</div>` : ''}</div>
     <div class="seg two-seg" style="margin-top:14px"><button class="${ui.jt === 'nuevos' ? 'on none' : ''}" data-jtab="nuevos">Nuevos (${nuevos.length})</button><button class="${ui.jt === 'nov' ? 'on none' : ''}" data-jtab="nov">Novedades (${nov.length})</button></div>
@@ -1296,7 +1296,7 @@ function jefeClick(d) {
 function jefeInput(t) {
   if (t.dataset.jf && ui.jd && ui.jd[t.dataset.jf]) { ui.jd[t.dataset.jf][t.dataset.jk] = t.value; if (t.tagName === 'SELECT' && (t.dataset.jk === 'pago' || t.dataset.jk === 'temp' || t.dataset.jk === 'modelo')) jefeSheet(); return true; }
   if (t.dataset.jq != null && ui.jq) { ui.jq[t.dataset.jq] = t.value; return true; }
-  if (t.dataset.jsel != null && ui.jsel) { ui.jsel[t.dataset.jsel] = t.checked; const b = $('#sheet [data-jsend]'), n = Object.values(ui.jsel).filter(Boolean).length; if (b) { b.innerHTML = `${ic('send')} Enviar ${n} al jefe`; b.disabled = !n || !jVend(); } return true; }
+  if (t.dataset.jsel != null && ui.jsel) { ui.jsel[t.dataset.jsel] = t.checked; const b = $('#sheet [data-jsend]'), n = Object.values(ui.jsel).filter(Boolean).length; if (b) { b.innerHTML = `${ic('send')} Enviar ${n} a gerencia`; b.disabled = !n || !jVend(); } return true; }
   return false;
 }
 function jefeFicha(l) {
@@ -1305,7 +1305,7 @@ function jefeFicha(l) {
   return `<p class="lbl">Para tu jefe</p>${l.outcome ? '' : `<div class="pick">${pick('settemp', [['Caliente', 'Caliente', JF_TC.Caliente], ['Tibio', 'Tibio', JF_TC.Tibio], ['Frío', 'Frío', JF_TC['Frío']], ['none', 'Sin marcar']], (l.jefe && l.jefe.temp) || 'none')}</div>`}
     <p style="color:var(--mute);font-size:13.5px;margin:8px 0 0">${s ? (s.manual ? 'Marcado como ya cargado en su tablero' : 'Mandado al tablero ' + esc(rel(s.at))) + (ch.length ? ' · cambió: ' + esc(ch.join(', ')) : '') : 'Todavía no está en el tablero de tu jefe.'}</p>
     ${s ? `<button class="chip btn" data-junsent="${esc(l.name)}" style="margin-top:8px">No le llegó: ponerlo de nuevo en Nuevos</button>` : ''}
-    <button class="btn sec" data-jefeopen style="margin-top:10px">${ic('send')} Enviar al jefe</button>`;
+    <button class="btn sec" data-jefeopen style="margin-top:10px">${ic('send')} Resumen para gerencia</button>`;
 }
 
 // ---------- arranque ----------
