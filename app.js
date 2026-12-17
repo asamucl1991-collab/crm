@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.4';
+const APP_VERSION = '1.3.5';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -1289,6 +1289,7 @@ function jefeClick(d) {
   if ('jsend' in d) { jSend(); return true; }
   if (d.jya) { const f = ui.jd[d.jya]; if (!f) return true; touch(d.jya, x => { const j = Object.assign({}, x.jefe || {}); j.sent = { at: Date.now(), snap: jSnap(f), vend: jVend(), manual: true }; j.at = Date.now(); x.jefe = j; }, 'Listo, no se lo mando'); delete ui.jd[d.jya]; delete ui.jsel[d.jya]; ui.jedit = null; jefeSheet(); return true; }
   if (d.jok) { const l = S.leads[d.jok]; if (!l) return true; const f = jDraft(l); touch(d.jok, x => { const j = Object.assign({}, x.jefe || {}); j.sent = Object.assign({}, j.sent, { snap: jSnap(f), closed: x.outcome ? x.outcome.status : '' }); x.jefe = j; }); delete ui.jq[d.jok]; jefeSheet(); return true; }
+  if (d.junsent) { touch(d.junsent, x => { const j = Object.assign({}, x.jefe || {}); delete j.sent; j.at = Date.now(); x.jefe = j; }, 'Listo: está de nuevo en Nuevos'); return true; }
   if (d.settemp) { touch(ui.open, l => { const j = Object.assign({}, l.jefe || {}); if (d.settemp === 'none') delete j.temp; else j.temp = d.settemp; j.at = Date.now(); if (Object.keys(j).some(k => k !== 'at' && j[k])) l.jefe = j; else delete l.jefe; }); return true; }
   return false;
 }
@@ -1303,6 +1304,7 @@ function jefeFicha(l) {
   const s = l.jefe && l.jefe.sent, ch = s ? jChanges(l) : [];
   return `<p class="lbl">Para tu jefe</p>${l.outcome ? '' : `<div class="pick">${pick('settemp', [['Caliente', 'Caliente', JF_TC.Caliente], ['Tibio', 'Tibio', JF_TC.Tibio], ['Frío', 'Frío', JF_TC['Frío']], ['none', 'Sin marcar']], (l.jefe && l.jefe.temp) || 'none')}</div>`}
     <p style="color:var(--mute);font-size:13.5px;margin:8px 0 0">${s ? (s.manual ? 'Marcado como ya cargado en su tablero' : 'Mandado al tablero ' + esc(rel(s.at))) + (ch.length ? ' · cambió: ' + esc(ch.join(', ')) : '') : 'Todavía no está en el tablero de tu jefe.'}</p>
+    ${s ? `<button class="chip btn" data-junsent="${esc(l.name)}" style="margin-top:8px">No le llegó: ponerlo de nuevo en Nuevos</button>` : ''}
     <button class="btn sec" data-jefeopen style="margin-top:10px">${ic('send')} Enviar al jefe</button>`;
 }
 
