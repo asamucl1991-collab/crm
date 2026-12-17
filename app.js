@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.3.4';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -277,7 +277,10 @@ function heatCfg() {
 function heatLists() {
   const c = heatCfg(), open = visible().filter(l => !l.outcome);
   const sortF = (a, b) => { const pa = pendingOf(a), pb = pendingOf(b); return (pa ? pa.due : 9e15) - (pb ? pb.due : 9e15); };
-  return { c, hot: open.filter(l => c.hot.includes(stageOf(l))).sort(sortF), warm: open.filter(l => c.warm.includes(stageOf(l))).sort(sortF) };
+  // 1.3.4: si el lead tiene temperatura (marcada acá o en FALVKOR de la compu), manda esa; si no, la columna
+  const tOf = l => l.jefe && l.jefe.temp;
+  const isHot = l => tOf(l) ? tOf(l) === 'Caliente' : c.hot.includes(stageOf(l)), isWarm = l => tOf(l) ? tOf(l) === 'Tibio' : c.warm.includes(stageOf(l));
+  return { c, hot: open.filter(isHot).sort(sortF), warm: open.filter(isWarm).sort(sortF) };
 }
 function heatLine(l, i) {
   const labs = (l.labelIds || []).map(labelName).filter(Boolean), p = pendingOf(l);
@@ -566,7 +569,8 @@ function vMas() {
     </div>
     ${sfCard()}
     <h2>Para tus clientes</h2><button class="card heatbtn" data-cmpopen=""><span class="ic">${ic('cmp', 22)}</span><span class="tx"><b>Comparar versiones y modelos</b><span>Las diferencias, listas para mandar por WhatsApp</span></span>${ic('more', 20)}</button>
-    <h2>Para tu jefe</h2><button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen de calientes y tibios</b><span>Listo para mandar por WhatsApp</span></span>${ic('share', 20)}</button>
+    <h2>Para tu jefe</h2><button class="card heatbtn" data-jefeopen><span class="ic">${ic('send', 22)}</span><span class="tx"><b>Enviar al jefe</b><span>Tus clientes a tu pestaña de su tablero. Revisás y editás antes.</span></span>${ic('more', 20)}</button>
+    <button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen de calientes y tibios</b><span>Listo para mandar por WhatsApp</span></span>${ic('share', 20)}</button>
     <button class="btn sec" data-heatcfg style="margin-top:8px">Elegir columnas calientes y tibias</button>
     <h2>Embudo de leads activos</h2><div class="card bars">${stagesL().map(s => { const c = open.filter(l => stageOf(l) === s.id).length; return `<div class="br"><div><span>${esc(s.name)}</span><b>${c}</b></div><p><span style="width:${Math.max(3, c / tot * 100)}%;background:${esc(s.color || '#999')}"></span></p></div>`; }).join('')}</div>
     ${IS_ANDROID ? `<h2>WhatsApp</h2><div class="card"><p style="color:var(--mute);margin:0 0 10px">Con qué WhatsApp se abren tus leads en este teléfono.</p><div class="pick">${['biz', 'std', 'ask'].map(k => `<button class="${ls.get('fk_wa', '') === k ? 'on' : ''}" data-waset="${k}">${WA_NAME[k]}</button>`).join('')}</div></div>` : ''}
@@ -842,6 +846,7 @@ function ficha(name) {
       ${labelsL().length ? `<p class="lbl">Modelo que le interesa</p><div class="pick">${labelsL().map(b => `<button class="${(l.labelIds || []).includes(b.id) ? 'on' : ''}" data-setm="${esc(b.id)}">${esc(b.name)}</button>`).join('')}</div>` : ''}
       <button class="btn sec" data-cmpopen="${esc(l.name)}" style="margin-top:12px">${ic('cmp')} Comparar versiones</button>
       <p class="lbl">Origen</p><div class="pick">${pick('setsrc', [...sourcesL().map(x => [x.id, x.name]), ['none', 'Sin origen']], srcOf(l))}</div>
+      ${jefeFicha(l)}
       <p class="lbl">Salesforce</p><div class="card">${sf}</div>
       <p class="lbl">Notas</p>${allNotes.map(n => `<div class="note">${esc(n.text)}<small>${rel(n.at)}</small></div>`).join('') || '<p style="color:var(--mute);margin:0 0 8px">Sin notas todavía.</p>'}
       <textarea class="in" id="nt" placeholder="Escribí una nota"></textarea><button class="btn sec" data-savenote="${esc(l.name)}" style="margin:8px 0 0">Guardar nota</button>
@@ -938,7 +943,8 @@ function render() {
   $('#nav').innerHTML = TABS.map(([k, t, i]) => k === 'new' ? `<button class="fab" data-new aria-label="Nuevo lead"><span>${ic('plus', 26, 2.4)}</span></button>` : `<button class="${ui.tab === k ? 'on' : ''}" data-tab="${k}">${ic(i, 23)}${t}</button>`).join('');
   if (net.notFound && !file.docs) { hdr('FALVKOR', ''); $('#main').innerHTML = gateNotFound(); return; }
   ({ hoy: vHoy, leads: vLeads, agenda: vAgenda, mas: vMas })[ui.tab]();
-  if (ui.open && $('#sheet').classList.contains('full') && $('#sheet').classList.contains('open')) ficha(ui.open);
+  if (ui.open === '#jefe') { if ($('#sheet').classList.contains('open') && !ui.jbusy && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#sheet input,#sheet select'))) jefeSheet(); }
+  else if (ui.open && $('#sheet').classList.contains('full') && $('#sheet').classList.contains('open')) ficha(ui.open);
 }
 const touch = (name, fn, msg) => { const l = S.leads[name]; if (!l) return; fn(l); putLead(S.leads[name] = l); if (msg) toast(msg); render(); };
 const onlyOn = b => b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
@@ -947,6 +953,7 @@ function chosenWhen() { const v = $('#dt') && $('#dt').value; return v ? new Dat
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-open]'); if (!b) return; const d = b.dataset;
+  if (jefeClick(d)) return;
   if (d.tab) { ui.tab = d.tab; ui.n = 60; $('#main').scrollTop = 0; render(); return; }
   if ('partyclose' in d) { const pp = $('#party'); if (pp) pp.remove(); return; }
   if (d.hoywa) { const l = S.leads[d.hoywa]; if (!l) return; const n = waNum(phoneOf(l)); if (!n) { phoneSheet(d.hoywa); toast('Cargá el número para abrir WhatsApp'); return; } const t = d.mode === 'reply' ? '' : draftOf(l); openWa(n, t); if (t) toast('Revisalo en WhatsApp y apretá enviar'); return; }
@@ -1083,7 +1090,8 @@ document.addEventListener('click', e => {
   }
 });
 $('#bg').onclick = closeSheet;
-document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && 'bigtxt' in t.dataset) { ls.set('fk_big', t.checked ? 1 : 0); applyLook(); }
+document.addEventListener('input', e => { const t = e.target; if (t && t.dataset && t.tagName === 'INPUT' && t.type !== 'checkbox') jefeInput(t); });
+document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && (t.tagName === 'SELECT' || t.type === 'checkbox') && jefeInput(t)) return; if (t && t.dataset && 'bigtxt' in t.dataset) { ls.set('fk_big', t.checked ? 1 : 0); applyLook(); }
   if (t && t.dataset && 'cmpsel' in t.dataset && ui.cmp) { ui.cmp.ks[+t.dataset.cmpsel] = t.value; drawCmp(); }
   if (t && t.dataset && 'cmpdiff' in t.dataset && ui.cmp) { ui.cmp.diff = t.checked; ls.set('fk_cmpdiff', t.checked ? 1 : 0); drawCmp(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
@@ -1093,6 +1101,210 @@ window.addEventListener('online', () => soon(300));
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000);
 setInterval(paintSync, 30000);
 window.addEventListener('hashchange', () => { if (/(^|[#&])cid=/.test(location.hash)) location.reload(); });
+
+// =====================================================================================
+// 1.3.4: «Enviar al jefe». Manda tus clientes al tablero «Clientes pendientes» de tu jefe por su formulario de Google
+// (cada envío es una respuesta del formulario y su tablero la toma sola). Antes de mandar ves y editás todo.
+// El teléfono no puede confirmar que llegó: Google no deja leer la respuesta. Por eso valida acá todo lo que el formulario pide.
+// Novedades («qué pasó con fulano»): se arman y se muestran, pero el envío queda apagado hasta que el tablero las reciba.
+// =====================================================================================
+const JF_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjcKnFtMIjFh-wEbDVcrdFx-Ky2vYXuu1FJA7xN6hGZjuuNg/formResponse';
+const JF_PAGES = '0,1,2,3,4';       // portada + Banco + Cooperativa + Financiación Diesa + Seguimiento
+const JF_E = { vend: 1593486560, nombre: 1833406059, modelo: 1735493122, temp: 1444318300, pago: 796163072, banco: 1580933746, carta: 2021824146, coop: 639576352, pres: 1778135058, cred: 218374742, porque: 2129572039, ultimo: 1512779177, origen: 1430050442, sf: 769915821, paso: 968637208, fecha: 618801094, nota: 1275742455 };
+const JF_NOVEDADES = false;        // se prende cuando el tablero del jefe tenga dónde recibirlas
+const JF_VEND = ['Ferran Gamell', 'Samuel Cabral', 'Lucero Rojas', 'Vivian Franco', 'Noelia Martinez', 'Ruth Cáceres'];
+const JF_MODELOS = ['Polo Track', 'Polo TSI', 'Tera CL', 'Tera HL', 'Tera Out', 'T-Cross TL', 'T-Cross CL', 'T-Cross HL', 'Nivus HL', 'Nivus GTS', 'Taos CL', 'Taos HL', 'Tiguan Life', 'Tiguan R-Line', 'Teramont', 'Amarok 2.0 CL', 'Amarok 2.0 HL', 'Saveiro CS', 'Saveiro DC', 'Saveiro Extreme'];
+const JF_OPT = { temp: ['Caliente', 'Tibio', 'Frío'], pago: ['Contado', 'Banco', 'Cooperativa', 'Financiación Diesa'], carta: ['Sí', 'No'], pres: ['Sí', 'No'], cred: ['En crédito', 'Aprobado', 'Rechazado'], origen: ['Salesforce', 'Pauta en redes', 'Prospección propia', 'Evento o feria', 'Llamada entrante', 'Otro'], sf: ['Sí', 'No'], modelo: JF_MODELOS };
+const JF_KEEP = ['temp', 'pago', 'banco', 'carta', 'coop', 'pres', 'cred', 'porque', 'modelo'];   // lo que queda guardado en el lead
+const JF_CMP = [['temp', 'Temperatura'], ['pago', 'Forma'], ['banco', 'Banco'], ['carta', 'Carta oferta'], ['coop', 'Cooperativa'], ['pres', 'Presentada'], ['cred', 'Crédito'], ['modelo', 'Modelo'], ['paso', 'Próximo paso'], ['fecha', 'Fecha']];
+const JF_TC = { Caliente: '#e5604d', Tibio: '#e0a43a', 'Frío': '#4aa8d8' };
+
+const jNorm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/highline/g, 'hl').replace(/comfortline/g, 'cl').replace(/trendline/g, 'tl').replace(/r-?line/g, 'rline').replace(/cabina doble|doble cabina/g, 'dc').replace(/cabina simple/g, 'cs').replace(/[^a-z0-9.]+/g, ' ').trim();
+const jFam = m => !m ? '' : (m.indexOf('Polo') === 0 ? m : m.split(' ')[0]);
+function jModel(text) {   // igual que FALVKOR 3.7 en la compu: «TERA 1.0 TSI HIGHLINE» → «Tera HL»
+  const t = ' ' + jNorm(text) + ' '; if (!t.trim()) return '';
+  const has = w => t.indexOf(' ' + w + ' ') >= 0;
+  let fam = '';
+  if (/ t ?cross /.test(t)) fam = 'T-Cross'; else if (has('teramont')) fam = 'Teramont'; else if (has('tera')) fam = 'Tera';
+  else if (has('polo')) fam = has('track') ? 'Polo Track' : (has('tsi') || has('hl') || has('cl') || has('gts')) ? 'Polo TSI' : 'Polo';
+  else ['Nivus', 'Taos', 'Tiguan', 'Saveiro', 'Amarok'].some(f => has(f.toLowerCase()) && (fam = f));
+  if (!fam) return '';
+  if (fam.indexOf('Polo') === 0 || fam === 'Teramont') return fam;
+  let best = '', bestN = 0;
+  JF_MODELOS.filter(m => jFam(m) === fam).forEach(m => { const toks = jNorm(m.slice(fam.length)).split(' ').filter(x => x && x !== '2.0'); if (!toks.length) return; if (toks.every(k => k === 'out' ? / out/.test(t) : has(k)) && toks.length > bestN) { best = m; bestN = toks.length; } });
+  return best || fam;
+}
+const jPago = v => { const s = jNorm(v); if (!s) return ''; if (/diesa/.test(s)) return 'Financiación Diesa'; if (/cooperativa/.test(s)) return 'Cooperativa'; if (/banco/.test(s)) return 'Banco'; if (/contado/.test(s)) return 'Contado'; return ''; };
+function jOrigen(l) {
+  const id = srcOf(l); if (id === 'none') return '';
+  if (id === 'ads') return 'Pauta en redes';
+  const n = jNorm(srcName(id));
+  if (/pauta|meta|facebook|instagram|anuncio|redes/.test(n)) return 'Pauta en redes';
+  if (/feria|evento/.test(n)) return 'Evento o feria';
+  if (/llamad/.test(n)) return 'Llamada entrante';
+  if (/salesforce/.test(n)) return 'Salesforce';
+  return 'Prospección propia';
+}
+const ymdOf = t => { if (!t) return ''; const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+const ddmmOf = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; };
+const jvKey = () => 'fk_jvend_' + (acct.email || 'x');
+function jVend() {
+  const saved = ls.get(jvKey(), ''); if (JF_VEND.includes(saved)) return saved;
+  const cands = [sfSeller(), acct.name || '', set().myName || ''].map(jNorm).filter(Boolean);
+  return JF_VEND.find(v => { const w = jNorm(v).split(' '); return cands.some(c => c === jNorm(v) || (c.split(' ').includes(w[0]) && c.split(' ').includes(w[w.length - 1]))); }) || '';
+}
+function jTempOf(l) {
+  const j = l.jefe || {}; if (JF_OPT.temp.includes(j.temp)) return j.temp;
+  const c = heatCfg(); return c.hot.includes(stageOf(l)) ? 'Caliente' : c.warm.includes(stageOf(l)) ? 'Tibio' : '';
+}
+// lo que se manda de un lead, armado desde su ficha (y lo que ya corregiste antes)
+function jDraft(l) {
+  const j = l.jefe || {}, p = pendingOf(l), lab = labelName((l.labelIds || [])[0]);
+  const mod = JF_MODELOS.includes(j.modelo) ? j.modelo : [jModel(l.cotModel), jModel(lab)].find(m => JF_MODELOS.includes(m)) || '';
+  const lr = lastReal(l);
+  return { nombre: norm(l.name), modelo: mod, modeloTxt: mod ? '' : (lab || l.cotModel || ''), temp: jTempOf(l), pago: JF_OPT.pago.includes(j.pago) ? j.pago : jPago(pagoOf(l)),
+    banco: j.banco || '', carta: j.carta || '', coop: j.coop || '', pres: j.pres || '', cred: j.cred || '', porque: j.porque || '',
+    ultimo: lr > 0 ? ymdOf(lr) : '', origen: jOrigen(l), sf: l.sf ? 'Sí' : 'No', paso: p ? norm(p.note || 'Seguimiento') : '', fecha: p ? ymdOf(p.due) : '', nota: '' };
+}
+// solo lo de la forma de pago elegida va al formulario (lo demás queda vacío, igual que si lo llenaras a mano)
+function jClean(f) {
+  const o = Object.assign({}, f);
+  if (o.pago !== 'Banco') { o.banco = ''; o.carta = ''; }
+  if (o.pago !== 'Cooperativa') o.coop = '';
+  if (o.pago !== 'Financiación Diesa') { o.pres = ''; o.cred = ''; o.porque = ''; }
+  return o;
+}
+function jCheck(f, vend) {
+  const err = [];
+  if (!JF_VEND.includes(vend)) err.push('elegí tu nombre de vendedor');
+  if (!norm(f.nombre)) err.push('falta el nombre');
+  Object.keys(JF_OPT).forEach(k => { if (f[k] && !JF_OPT[k].includes(f[k])) err.push(k + ' no está en la lista del formulario'); });
+  ['ultimo', 'fecha'].forEach(k => { if (f[k] && !/^\d{4}-\d{2}-\d{2}$/.test(f[k])) err.push('fecha mal escrita'); });
+  return err;
+}
+function jBody(f, vend) {
+  const b = new URLSearchParams(), c = jClean(f);
+  b.append('entry.' + JF_E.vend, vend);
+  ['nombre', 'modelo', 'temp', 'pago', 'banco', 'carta', 'coop', 'pres', 'cred', 'porque', 'origen', 'sf', 'paso', 'nota'].forEach(k => { const v = norm(c[k]); if (v) b.append('entry.' + JF_E[k], v); });
+  ['ultimo', 'fecha'].forEach(k => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c[k] || ''); if (m) { b.append('entry.' + JF_E[k] + '_year', m[1]); b.append('entry.' + JF_E[k] + '_month', String(+m[2])); b.append('entry.' + JF_E[k] + '_day', String(+m[3])); } });
+  b.append('fvv', '1'); b.append('pageHistory', JF_PAGES); b.append('fbzx', '-' + String(Math.floor(Math.random() * 9e17) + 1e17));
+  return b;
+}
+const jSnap = f => { const c = jClean(f), o = {}; JF_CMP.forEach(([k]) => { o[k] = c[k] || ''; }); return o; };
+// novedades: lo que cambió desde la última vez que se lo mandaste (o si se cerró)
+function jChanges(l) {
+  const s = l.jefe && l.jefe.sent; if (!s) return [];
+  const now = jSnap(jDraft(l)), was = s.snap || {}, out = [];
+  if (l.outcome && (!s.closed || s.closed !== l.outcome.status)) out.push(l.outcome.status === 'won' ? 'Vendido' : 'Perdido' + (l.outcome.reason ? ': ' + l.outcome.reason : ''));
+  if (!l.outcome) JF_CMP.forEach(([k, t]) => { if ((was[k] || '') !== (now[k] || '')) out.push(`${t}: ${(k === 'fecha' ? ddmmOf(was[k]) : was[k]) || '—'} → ${(k === 'fecha' ? ddmmOf(now[k]) : now[k]) || '—'}`); });
+  return out;
+}
+function jQuePaso(l) {
+  const done = (l.followups || []).filter(f => f.done && f.doneNote).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0))[0];
+  const nt = (l.notes || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+  const s = l.jefe && l.jefe.sent ? l.jefe.sent.at : 0;
+  const c = [done && { t: done.doneNote, at: done.doneAt || 0 }, nt && { t: nt.text, at: nt.at || 0 }].filter(x => x && x.at > s).sort((a, b) => b.at - a.at)[0];
+  return c ? norm(c.t) : '';
+}
+function jLists() {
+  const open = visible().filter(l => !l.outcome && !notClientName(l) && !isLostStage(l));
+  const nuevos = open.filter(l => !(l.jefe && l.jefe.sent) && jTempOf(l)).sort((a, b) => JF_OPT.temp.indexOf(jTempOf(a)) - JF_OPT.temp.indexOf(jTempOf(b)) || a.name.localeCompare(b.name));
+  const sinTemp = open.filter(l => !(l.jefe && l.jefe.sent) && !jTempOf(l)).length;
+  const nov = visible().filter(l => l.jefe && l.jefe.sent && jChanges(l).length);
+  return { nuevos, sinTemp, nov };
+}
+function jefeSheet() {
+  ui.jt = ui.jt || 'nuevos'; ui.jd = ui.jd || {}; ui.jsel = ui.jsel || null; ui.jq = ui.jq || {};
+  const { nuevos, sinTemp, nov } = jLists(), vend = jVend();
+  if (!ui.jsel) ui.jsel = Object.fromEntries(nuevos.map(l => [l.name, true]));
+  nuevos.forEach(l => { if (!ui.jd[l.name]) ui.jd[l.name] = jDraft(l); if (!(l.name in ui.jsel)) ui.jsel[l.name] = true; });
+  const keep = $('#sheet .sbody') && ui.open === '#jefe' ? $('#sheet .sbody').scrollTop : 0; ui.open = '#jefe';
+  const selN = nuevos.filter(l => ui.jsel[l.name]).length;
+  const opt = (k, cur, ph) => `<option value="">${ph || '—'}</option>` + JF_OPT[k].map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  const sel = (n, k, ph) => `<select class="in jin" data-jf="${esc(n)}" data-jk="${k}">${opt(k, ui.jd[n][k], ph)}</select>`;
+  const txt = (n, k, ph, type) => `<input class="in jin" data-jf="${esc(n)}" data-jk="${k}" ${type ? 'type="' + type + '"' : ''} placeholder="${esc(ph || '')}" value="${esc(ui.jd[n][k] || '')}">`;
+  const fld = (t, h) => `<label class="jl"><span>${t}</span>${h}</label>`;
+  const line = f => [f.modelo || (f.modeloTxt ? f.modeloTxt + ' (elegí la versión)' : 'sin modelo'), f.pago || 'sin forma de pago', f.fecha ? 'próximo ' + ddmmOf(f.fecha) : ''].filter(Boolean).join(' · ');
+  const editor = n => { const f = ui.jd[n];
+    return `<div class="jedit">${fld('Nombre y apellido', txt(n, 'nombre'))}${fld('Modelo', sel(n, 'modelo', f.modeloTxt ? 'Elegí (' + f.modeloTxt + ')' : '—'))}
+      ${fld('Temperatura', sel(n, 'temp'))}${fld('Forma de negociación', sel(n, 'pago'))}
+      ${f.pago === 'Banco' ? fld('Banco', txt(n, 'banco', 'Nombre del banco')) + fld('Carta oferta hecha', sel(n, 'carta')) : ''}
+      ${f.pago === 'Cooperativa' ? fld('Cooperativa', txt(n, 'coop', 'Nombre de la cooperativa')) : ''}
+      ${f.pago === 'Financiación Diesa' ? fld('Presentada en Diesa', sel(n, 'pres')) + fld('Estado del crédito', sel(n, 'cred')) + fld('Si no se presentó, ¿por qué?', txt(n, 'porque')) : ''}
+      ${fld('Último contacto', txt(n, 'ultimo', '', 'date'))}${fld('Origen', sel(n, 'origen'))}${fld('Cargado en Salesforce', sel(n, 'sf'))}
+      ${fld('Próximo paso', txt(n, 'paso', 'Ej.: pasar presupuesto'))}${fld('Fecha del próximo paso', txt(n, 'fecha', '', 'date'))}${fld('Nota', txt(n, 'nota', 'Opcional'))}
+      <div class="two" style="margin-top:10px"><button class="btn sec" data-jedit="">Listo</button><button class="btn sec" data-jya="${esc(n)}">Ya está en su tablero</button></div></div>`; };
+  const rowN = l => { const n = l.name, f = ui.jd[n], er = jCheck(f, vend).filter(e => !/vendedor/.test(e));
+    return `<div class="jrow${ui.jedit === n ? ' open' : ''}"><div class="jtop"><label class="jck"><input type="checkbox" data-jsel="${esc(n)}" ${ui.jsel[n] ? 'checked' : ''}></label>
+      <span class="tx"><b>${esc(f.nombre || n)}</b><span>${f.temp ? `<i class="jdot" style="background:${JF_TC[f.temp]}"></i>${esc(f.temp)} · ` : ''}${esc(line(f))}</span>${er.length ? `<span class="jerr">${esc(er.join(', '))}</span>` : ''}</span>
+      <button class="chip btn" data-jedit="${ui.jedit === n ? '' : esc(n)}">${ui.jedit === n ? 'Cerrar' : 'Editar'}</button></div>${ui.jedit === n ? editor(n) : ''}</div>`; };
+  const rowV = l => { const ch = jChanges(l), q = ui.jq[l.name] != null ? ui.jq[l.name] : jQuePaso(l);
+    return `<div class="jrow"><div class="jtop"><span class="tx"><b>${esc(l.name)}</b><span>Mandado ${esc(rel(l.jefe.sent.at))}</span>${ch.map(c => `<span class="jch">${esc(c)}</span>`).join('')}</span><button class="chip btn" data-jok="${esc(l.name)}">Ya le avisé</button></div>
+      ${fld('¿Qué pasó?', `<input class="in jin" data-jq="${esc(l.name)}" value="${esc(q)}" placeholder="Ej.: pidió cotización del Tera HL">`)}</div>`; };
+  const tabN = `${nuevos.length ? `<div class="two" style="margin:4px 0 8px"><button class="chip btn" data-jall="1">Marcar todos</button><button class="chip btn" data-jall="0">Desmarcar todos</button></div><div class="card jlist">${nuevos.map(rowN).join('')}</div>` : `<p style="color:var(--mute)">No tenés clientes nuevos para mandar.</p>`}
+    ${sinTemp ? `<p style="color:var(--mute);font-size:14px">${sinTemp} lead${sinTemp === 1 ? '' : 's'} abierto${sinTemp === 1 ? '' : 's'} sin temperatura. Para que aparezcan acá, marcá Caliente, Tibio o Frío en su ficha, o elegí qué columnas son calientes y tibias.</p>` : ''}
+    <button class="btn pri" data-jsend ${selN && vend ? '' : 'disabled'} style="margin-top:12px">${ic('send')} Enviar ${selN} al jefe</button>
+    <p style="color:var(--mute);font-size:13.5px;margin-top:8px">Cada uno entra como «+ Cliente» en tu pestaña del tablero. Si lo mandás dos veces, le aparece repetido.</p>`;
+  const tabV = `${nov.length ? `<div class="card jlist">${nov.map(rowV).join('')}</div>` : `<p style="color:var(--mute)">Nada cambió desde lo último que le mandaste.</p>`}
+    <button class="btn pri" disabled style="margin-top:12px">${ic('send')} Enviar novedades</button>
+    <p style="color:var(--mute);font-size:13.5px;margin-top:8px">${JF_NOVEDADES ? '' : 'Todavía no se pueden mandar: el tablero de tu jefe no tiene dónde recibir novedades y le aparecerían como clientes repetidos. Cuando lo agregue, este botón se prende. Mientras, acá ves qué cambió.'}</p>`;
+  openSheet(sheetHead('Enviar al jefe', 'Van a tu pestaña del tablero «Clientes pendientes». Revisá y corregí antes de mandar.') + `
+    <div class="card jvend" style="margin-top:12px"><div class="jtop"><span class="tx"><b>${vend ? esc(vend) : 'Elegí tu nombre'}</b><span>Vendedor en el formulario de tu jefe</span></span>${vend ? `<button class="chip btn" data-jvp>${ui.jvp ? 'Cerrar' : 'Cambiar'}</button>` : ''}</div>
+    ${!vend || ui.jvp ? `<div class="pick" style="margin-top:10px">${pick('jvend', JF_VEND.map(v => [v, v]), vend)}</div>` : ''}</div>
+    <div class="seg two-seg" style="margin-top:14px"><button class="${ui.jt === 'nuevos' ? 'on none' : ''}" data-jtab="nuevos">Nuevos (${nuevos.length})</button><button class="${ui.jt === 'nov' ? 'on none' : ''}" data-jtab="nov">Novedades (${nov.length})</button></div>
+    <div style="margin-top:12px">${ui.jt === 'nov' ? tabV : tabN}</div></div>`, 1);
+  if (keep) requestAnimationFrame(() => { const b = $('#sheet .sbody'); if (b) b.scrollTop = keep; });
+}
+const jWait = ms => new Promise(r => setTimeout(r, ms));
+async function jSend() {
+  if (ui.jbusy) return;
+  const vend = jVend(), list = jLists().nuevos.filter(l => ui.jsel[l.name]);
+  if (!list.length) return;
+  const bad = list.map(l => [l, jCheck(ui.jd[l.name] || jDraft(l), vend)]).filter(x => x[1].length);
+  if (bad.length) { ui.jedit = bad[0][0].name; jefeSheet(); toast('Corregí ' + bad[0][0].name + ': ' + bad[0][1][0]); return; }
+  ui.jbusy = true; let ok = 0, fail = [];
+  for (const l of list) {
+    const f = ui.jd[l.name] || jDraft(l);
+    const btn = $('#sheet [data-jsend]'); if (btn) btn.textContent = `Enviando ${ok + fail.length + 1} de ${list.length}…`;
+    try {
+      await fetch(JF_URL, { method: 'POST', mode: 'no-cors', body: jBody(f, vend) });
+      ok++;
+      touch(l.name, x => { const j = Object.assign({}, x.jefe || {}), c = jClean(f); JF_KEEP.forEach(k => { if (c[k]) j[k] = c[k]; else delete j[k]; }); j.sent = { at: Date.now(), snap: jSnap(f), vend }; j.at = Date.now(); x.jefe = j; });
+      delete ui.jd[l.name]; delete ui.jsel[l.name];
+    } catch (e) { fail.push(l.name); }
+    await jWait(600);
+  }
+  ui.jbusy = false; ui.jedit = null;
+  jefeSheet();
+  toast(fail.length ? `Mandé ${ok}. Sin internet para: ${fail.slice(0, 3).join(', ')}${fail.length > 3 ? '…' : ''}` : `Listo: ${ok} mandado${ok === 1 ? '' : 's'}. Fijate en el tablero de tu jefe que hayan entrado.`);
+}
+function jefeClick(d) {
+  if ('jefeopen' in d) { ui.jvp = false; ui.jsel = null; ui.jd = {}; ui.jedit = null; ui.jt = 'nuevos'; jefeSheet(); return true; }
+  if (d.jvend) { ls.set(jvKey(), d.jvend); ui.jvp = false; jefeSheet(); return true; }
+  if ('jvp' in d) { ui.jvp = !ui.jvp; jefeSheet(); return true; }
+  if (d.jtab) { ui.jt = d.jtab; ui.jedit = null; jefeSheet(); return true; }
+  if ('jedit' in d) { ui.jedit = d.jedit || null; jefeSheet(); return true; }
+  if (d.jall) { jLists().nuevos.forEach(l => { ui.jsel[l.name] = d.jall === '1'; }); jefeSheet(); return true; }
+  if ('jsend' in d) { jSend(); return true; }
+  if (d.jya) { const f = ui.jd[d.jya]; if (!f) return true; touch(d.jya, x => { const j = Object.assign({}, x.jefe || {}); j.sent = { at: Date.now(), snap: jSnap(f), vend: jVend(), manual: true }; j.at = Date.now(); x.jefe = j; }, 'Listo, no se lo mando'); delete ui.jd[d.jya]; delete ui.jsel[d.jya]; ui.jedit = null; jefeSheet(); return true; }
+  if (d.jok) { const l = S.leads[d.jok]; if (!l) return true; const f = jDraft(l); touch(d.jok, x => { const j = Object.assign({}, x.jefe || {}); j.sent = Object.assign({}, j.sent, { snap: jSnap(f), closed: x.outcome ? x.outcome.status : '' }); x.jefe = j; }); delete ui.jq[d.jok]; jefeSheet(); return true; }
+  if (d.settemp) { touch(ui.open, l => { const j = Object.assign({}, l.jefe || {}); if (d.settemp === 'none') delete j.temp; else j.temp = d.settemp; j.at = Date.now(); if (Object.keys(j).some(k => k !== 'at' && j[k])) l.jefe = j; else delete l.jefe; }); return true; }
+  return false;
+}
+function jefeInput(t) {
+  if (t.dataset.jf && ui.jd && ui.jd[t.dataset.jf]) { ui.jd[t.dataset.jf][t.dataset.jk] = t.value; if (t.tagName === 'SELECT' && (t.dataset.jk === 'pago' || t.dataset.jk === 'temp' || t.dataset.jk === 'modelo')) jefeSheet(); return true; }
+  if (t.dataset.jq != null && ui.jq) { ui.jq[t.dataset.jq] = t.value; return true; }
+  if (t.dataset.jsel != null && ui.jsel) { ui.jsel[t.dataset.jsel] = t.checked; const b = $('#sheet [data-jsend]'), n = Object.values(ui.jsel).filter(Boolean).length; if (b) { b.innerHTML = `${ic('send')} Enviar ${n} al jefe`; b.disabled = !n || !jVend(); } return true; }
+  return false;
+}
+function jefeFicha(l) {
+  if (l.outcome && !(l.jefe && l.jefe.sent)) return '';
+  const s = l.jefe && l.jefe.sent, ch = s ? jChanges(l) : [];
+  return `<p class="lbl">Para tu jefe</p>${l.outcome ? '' : `<div class="pick">${pick('settemp', [['Caliente', 'Caliente', JF_TC.Caliente], ['Tibio', 'Tibio', JF_TC.Tibio], ['Frío', 'Frío', JF_TC['Frío']], ['none', 'Sin marcar']], (l.jefe && l.jefe.temp) || 'none')}</div>`}
+    <p style="color:var(--mute);font-size:13.5px;margin:8px 0 0">${s ? (s.manual ? 'Marcado como ya cargado en su tablero' : 'Mandado al tablero ' + esc(rel(s.at))) + (ch.length ? ' · cambió: ' + esc(ch.join(', ')) : '') : 'Todavía no está en el tablero de tu jefe.'}</p>
+    <button class="btn sec" data-jefeopen style="margin-top:10px">${ic('send')} Enviar al jefe</button>`;
+}
 
 // ---------- arranque ----------
 (async () => {

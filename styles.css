@@ -241,3 +241,18 @@ h2 .allb{margin-left:6px;min-height:30px;padding:4px 10px;font:500 12.5px Inter,
 .ab{height:auto;min-height:44px;padding:6px 8px;text-align:center;line-height:1.2;min-width:0}
 .copyrow button,.banner button{height:auto;min-height:40px}
 .banner .nbtns button{height:auto;min-height:38px}
+
+/* 1.3.4: Enviar al jefe */
+.two-seg{grid-template-columns:repeat(2,1fr)}
+.jlist{padding:4px 14px}
+.jrow{padding:12px 0;border-top:1px solid var(--line)}.jrow:first-child{border-top:0}
+.jtop{display:flex;align-items:center;gap:10px}
+.jtop .tx{flex:1;min-width:0}.jtop .tx b{display:block;font-weight:600;font-size:15px}.jtop .tx span{display:block;font-size:13.5px;color:var(--mute);overflow-wrap:anywhere}
+.jck input{width:24px;height:24px;accent-color:var(--pri)}
+.jdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.jtop .tx .jerr{color:var(--late);font-weight:500}
+.jtop .tx .jch{color:var(--ink);font-size:13.5px}
+.jedit{margin-top:10px}
+.jl{display:block;margin-top:10px}.jl>span{display:block;font-size:13px;color:var(--mute);font-weight:500;margin-bottom:5px}
+.jl select.in{appearance:auto}
+.btn[disabled]{opacity:.45}
