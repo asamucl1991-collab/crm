@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.9';
+const APP_VERSION = '1.3.10';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -1177,6 +1177,17 @@ const JOPT = k => { const o = (set().jefeOpts || {})[k]; return Array.isArray(o)
 const jIn = (k, v) => v && JOPT(k).includes(v) ? v : '';
 const jReq = l => (l.jefe && l.jefe.req) || null;
 const jPend = l => { const r = jReq(l); return !!(r && r.st === 'pend'); };
+// (1.3.10) qué pasa con un cliente en espera, según lo que anotó FALVKOR de la compu
+function jWhyTxt(r) {
+  if (!r) return '';
+  if (r.claim && Date.now() - (r.claim.at || 0) < 15 * 60000) return 'Tu compu lo está cargando en la página.';
+  if (r.why === 'code') return 'Tu compu no tiene tu código guardado: en FALVKOR, Ajustes → Autos y precios → Página de gerencia, escribilo y tocá Guardar.';
+  if (r.why === 'block') return 'La página no aceptó el código guardado en tu compu: revisalo en FALVKOR y guardalo de nuevo.';
+  if (r.why === 'off') return 'En tu compu está apagado «Cargar solos los clientes que mandás desde el teléfono».';
+  if (r.seen) return 'Tu compu lo vio y lo va a cargar en un momento.';
+  return 'Todavía no lo vio tu compu: se carga cuando esté prendida con WhatsApp Web y FALVKOR abiertos (FALVKOR 3.9.1 o más nueva).';
+}
+const jWhyTone = r => r && !r.claim && (r.why === 'code' || r.why === 'block' || r.why === 'off') ? 'var(--warn, #e0a43a)' : 'var(--mute)';
 
 const jNorm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/highline/g, 'hl').replace(/comfortline/g, 'cl').replace(/trendline/g, 'tl').replace(/r-?line/g, 'rline').replace(/cabina doble|doble cabina/g, 'dc').replace(/cabina simple/g, 'cs').replace(/[^a-z0-9.]+/g, ' ').trim();
@@ -1307,7 +1318,8 @@ function jefeSheet() {
     ${sinTemp ? `<p style="color:var(--mute);font-size:14px">${sinTemp} lead${sinTemp === 1 ? '' : 's'} abierto${sinTemp === 1 ? '' : 's'} sin temperatura. Para que aparezcan acá, marcá Caliente, Tibio o Frío en su ficha, o elegí qué columnas son calientes y tibias.</p>` : ''}
     <button class="btn pri" data-jsend ${selN ? '' : 'disabled'} style="margin-top:12px">${ic('send')} Mandar ${selN} a gerencia</button>
     <p style="color:var(--mute);font-size:13.5px;margin-top:8px">Quedan en espera y tu compu los carga en la página de gerencia con «+ Cliente», cuando esté prendida con WhatsApp Web y FALVKOR abiertos. Si el nombre ya está en la página, no lo carga de nuevo.</p>
-    ${espera.length ? `<p class="lbl" style="margin-top:16px">En espera de tu compu (${espera.length})</p><div class="card jlist">${espera.map(l => `<div class="jrow"><div class="jtop"><span class="tx"><b>${esc(l.name)}</b><span>Mandado ${esc(rel(jReq(l).at))}${jReq(l).claim ? ' · la compu lo está cargando' : ''}</span></span><button class="chip btn" data-jcancel="${esc(l.name)}">No mandar</button></div></div>`).join('')}</div>` : ''}`;
+    ${(() => { const cg = visible().filter(l => l.jefe && l.jefe.sent && l.jefe.sent.via === 'pagina').sort((a, b) => b.jefe.sent.at - a.jefe.sent.at).slice(0, 8); return cg.length ? `<p class="lbl" style="margin-top:16px">Cargados en la página</p><div class="card jlist">${cg.map(l => `<div class="jrow"><div class="jtop"><span class="tx"><b>${esc(l.name)}</b><span>${l.jefe.sent.manual ? 'Ya estaba en la página' : 'Cargado'} ${esc(rel(l.jefe.sent.at))}</span></span></div></div>`).join('')}</div>` : ''; })()}
+    ${espera.length ? `<p class="lbl" style="margin-top:16px">En espera de tu compu (${espera.length})</p><div class="card jlist">${espera.map(l => `<div class="jrow"><div class="jtop"><span class="tx"><b>${esc(l.name)}</b><span>Mandado ${esc(rel(jReq(l).at))}</span><span style="color:${jWhyTone(jReq(l))}">${esc(jWhyTxt(jReq(l)))}</span></span><button class="chip btn" data-jcancel="${esc(l.name)}">No mandar</button></div></div>`).join('')}</div>` : ''}`;
   const tabV = `${nov.length ? `<div class="card jlist">${nov.map(rowV).join('')}</div>` : `<p style="color:var(--mute)">Nada cambió desde lo último que le mandaste.</p>`}
     <button class="btn pri" disabled style="margin-top:12px">${ic('send')} Enviar novedades</button>
     <p style="color:var(--mute);font-size:13.5px;margin-top:8px">${JF_NOVEDADES ? '' : 'Todavía no se pueden mandar: la página de gerencia no tiene dónde recibir novedades y aparecerían como clientes repetidos. Mientras, acá ves qué cambió.'}</p>`;
@@ -1358,7 +1370,7 @@ function jefeFicha(l) {
   if (l.outcome && !(l.jefe && l.jefe.sent)) return '';
   const s = l.jefe && l.jefe.sent, ch = s ? jChanges(l) : [], rq = jReq(l);
   return `<p class="lbl">Para tu jefe</p>${l.outcome ? '' : `<div class="pick">${pick('settemp', [['Caliente', 'Caliente', JF_TC.Caliente], ['Tibio', 'Tibio', JF_TC.Tibio], ['Frío', 'Frío', JF_TC['Frío']], ['none', 'Sin marcar']], (l.jefe && l.jefe.temp) || 'none')}</div>`}
-    <p style="color:var(--mute);font-size:13.5px;margin:8px 0 0">${s ? (s.manual ? 'Marcado como ya cargado en la página' : 'Cargado en la página de gerencia ' + esc(rel(s.at))) + (ch.length ? ' · cambió: ' + esc(ch.join(', ')) : '') : rq && rq.st === 'pend' ? 'En espera: tu compu lo carga en la página de gerencia.' : rq && rq.st === 'err' ? 'La compu no lo pudo cargar: ' + esc(rq.err || 'sin detalle') + ' Corregilo en «Resumen para gerencia» y mandalo de nuevo.' : 'Todavía no está en la página de gerencia.'}</p>
+    <p style="color:var(--mute);font-size:13.5px;margin:8px 0 0">${s ? (s.manual ? 'Marcado como ya cargado en la página' : 'Cargado en la página de gerencia ' + esc(rel(s.at))) + (ch.length ? ' · cambió: ' + esc(ch.join(', ')) : '') : rq && rq.st === 'pend' ? 'En espera. ' + esc(jWhyTxt(rq)) : rq && rq.st === 'err' ? 'La compu no lo pudo cargar: ' + esc(rq.err || 'sin detalle') + ' Corregilo en «Resumen para gerencia» y mandalo de nuevo.' : 'Todavía no está en la página de gerencia.'}</p>
     ${s ? `<button class="chip btn" data-junsent="${esc(l.name)}" style="margin-top:8px">No está en la página: ponerlo de nuevo en Nuevos</button>` : ''}
     <button class="btn sec" data-jefeopen style="margin-top:10px">${ic('send')} Resumen para gerencia</button>`;
 }
