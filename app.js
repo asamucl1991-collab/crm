@@ -4,7 +4,7 @@
 // Cada persona entra con su propia cuenta de Google y ve su propio FALVKOR. La app no manda mensajes de WhatsApp sola.
 {
 'use strict';
-const APP_VERSION = '1.3.8';
+const APP_VERSION = '1.3.9';
 // ID de cliente de Google (el mismo de FALVKOR en la compu). Si queda vacío, se carga con el enlace que da FALVKOR o pegándolo.
 const DEFAULT_CLIENT_ID = '';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
@@ -585,7 +585,7 @@ function vMas() {
     ${sfCard()}
     ${sfMissCard()}
     <h2>Para tus clientes</h2><button class="card heatbtn" data-cmpopen=""><span class="ic">${ic('cmp', 22)}</span><span class="tx"><b>Comparar versiones y modelos</b><span>Las diferencias, listas para mandar por WhatsApp</span></span>${ic('more', 20)}</button>
-    <h2>Para tu jefe</h2><button class="card heatbtn" data-jefeopen><span class="ic">${ic('send', 22)}</span><span class="tx"><b>Resumen para gerencia</b><span>Tus clientes a tu pestaña del tablero de gerencia. Revisás y editás antes.</span></span>${ic('more', 20)}</button>
+    <h2>Para tu jefe</h2><button class="card heatbtn" data-jefeopen><span class="ic">${ic('send', 22)}</span><span class="tx"><b>Resumen para gerencia</b><span>Tus clientes a la página de gerencia. Revisás y editás antes; la compu los carga.</span></span>${ic('more', 20)}</button>
     <button class="card heatbtn" data-resumen><span class="ic">${ic('flame', 22)}</span><span class="tx"><b>Resumen de calientes y tibios</b><span>Listo para mandar por WhatsApp</span></span>${ic('share', 20)}</button>
     <button class="btn sec" data-heatcfg style="margin-top:8px">Elegir columnas calientes y tibias</button>
     <h2>Embudo de leads activos</h2><div class="card bars">${stagesL().map(s => { const c = open.filter(l => stageOf(l) === s.id).length; return `<div class="br"><div><span>${esc(s.name)}</span><b>${c}</b></div><p><span style="width:${Math.max(3, c / tot * 100)}%;background:${esc(s.color || '#999')}"></span></p></div>`; }).join('')}</div>
@@ -1172,6 +1172,11 @@ const JF_OPT = { temp: ['Caliente', 'Tibio', 'Frío'], pago: ['Contado', 'Banco'
 const JF_KEEP = ['temp', 'pago', 'banco', 'carta', 'coop', 'pres', 'cred', 'porque', 'modelo'];   // lo que queda guardado en el lead
 const JF_CMP = [['temp', 'Temperatura'], ['pago', 'Forma'], ['banco', 'Banco'], ['carta', 'Carta oferta'], ['coop', 'Cooperativa'], ['pres', 'Presentada'], ['cred', 'Crédito'], ['modelo', 'Modelo'], ['paso', 'Próximo paso'], ['fecha', 'Fecha']];
 const JF_TC = { Caliente: '#e5604d', Tibio: '#e0a43a', 'Frío': '#4aa8d8' };
+// (1.3.9) las listas de la página de gerencia, leídas por FALVKOR de la compu; si todavía no las leyó, las de siempre
+const JOPT = k => { const o = (set().jefeOpts || {})[k]; return Array.isArray(o) && o.length ? o : (JF_OPT[k] || []); };
+const jIn = (k, v) => v && JOPT(k).includes(v) ? v : '';
+const jReq = l => (l.jefe && l.jefe.req) || null;
+const jPend = l => { const r = jReq(l); return !!(r && r.st === 'pend'); };
 
 const jNorm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/highline/g, 'hl').replace(/comfortline/g, 'cl').replace(/trendline/g, 'tl').replace(/r-?line/g, 'rline').replace(/cabina doble|doble cabina/g, 'dc').replace(/cabina simple/g, 'cs').replace(/[^a-z0-9.]+/g, ' ').trim();
@@ -1215,11 +1220,11 @@ function jTempOf(l) {
 // lo que se manda de un lead, armado desde su ficha (y lo que ya corregiste antes)
 function jDraft(l) {
   const j = l.jefe || {}, p = pendingOf(l), lab = labelName((l.labelIds || [])[0]);
-  const mod = JF_MODELOS.includes(j.modelo) ? j.modelo : [jModel(l.cotModel), jModel(lab)].find(m => JF_MODELOS.includes(m)) || '';
+  const mod = jIn('modelo', j.modelo) || [jModel(l.cotModel), jModel(lab)].find(m => jIn('modelo', m)) || '';
   const lr = lastReal(l);
-  return { nombre: norm(l.name), modelo: mod, modeloTxt: mod ? '' : (lab || l.cotModel || ''), temp: jTempOf(l), pago: JF_OPT.pago.includes(j.pago) ? j.pago : jPago(pagoOf(l)),
+  return { nombre: norm(l.name), modelo: mod, modeloTxt: mod ? '' : (lab || l.cotModel || ''), temp: jIn('temp', jTempOf(l)), pago: jIn('pago', j.pago) || jIn('pago', jPago(pagoOf(l))),
     banco: j.banco || '', carta: j.carta || '', coop: j.coop || '', pres: j.pres || '', cred: j.cred || '', porque: j.porque || '',
-    ultimo: lr > 0 ? ymdOf(lr) : '', origen: jOrigen(l), sf: l.sf ? 'Sí' : 'No', paso: p ? norm(p.note || 'Seguimiento') : '', fecha: p ? ymdOf(p.due) : '', nota: '' };
+    ultimo: lr > 0 ? ymdOf(lr) : '', origen: jIn('origen', jOrigen(l)), sf: jIn('sf', l.sf ? 'Sí' : 'No'), estado: '', paso: p ? norm(p.note || 'Seguimiento') : '', fecha: p ? ymdOf(p.due) : '', nota: '' };
 }
 // solo lo de la forma de pago elegida va al formulario (lo demás queda vacío, igual que si lo llenaras a mano)
 function jClean(f) {
@@ -1229,11 +1234,12 @@ function jClean(f) {
   if (o.pago !== 'Financiación Diesa') { o.pres = ''; o.cred = ''; o.porque = ''; }
   return o;
 }
-function jCheck(f, vend) {
-  const err = [];
-  if (!JF_VEND.includes(vend)) err.push('elegí tu nombre de vendedor');
+const JF_LAB = { modelo: 'Modelo', temp: 'Temperatura', pago: 'Forma de negociación', carta: 'Carta oferta', pres: 'Presentada', cred: 'Crédito', origen: 'Origen', sf: 'Cargado en Salesforce', estado: 'Estado' };
+function jCheck(f) {
+  const err = [], c = jClean(f);
   if (!norm(f.nombre)) err.push('falta el nombre');
-  Object.keys(JF_OPT).forEach(k => { if (f[k] && !JF_OPT[k].includes(f[k])) err.push(k + ' no está en la lista del formulario'); });
+  if (!c.modelo) err.push('elegí el modelo');
+  Object.keys(JF_LAB).forEach(k => { if (c[k] && !JOPT(k).includes(c[k]) && !(k === 'estado' && !JOPT('estado').length)) err.push(JF_LAB[k] + ': «' + c[k] + '» no está en la lista de la página'); });
   ['ultimo', 'fecha'].forEach(k => { if (f[k] && !/^\d{4}-\d{2}-\d{2}$/.test(f[k])) err.push('fecha mal escrita'); });
   return err;
 }
@@ -1263,19 +1269,20 @@ function jQuePaso(l) {
 }
 function jLists() {
   const open = visible().filter(l => !l.outcome && !notClientName(l) && !isLostStage(l));
-  const nuevos = open.filter(l => !(l.jefe && l.jefe.sent) && jTempOf(l)).sort((a, b) => JF_OPT.temp.indexOf(jTempOf(a)) - JF_OPT.temp.indexOf(jTempOf(b)) || a.name.localeCompare(b.name));
-  const sinTemp = open.filter(l => !(l.jefe && l.jefe.sent) && !jTempOf(l)).length;
+  const nuevos = open.filter(l => !(l.jefe && l.jefe.sent) && !jPend(l) && jTempOf(l)).sort((a, b) => JF_OPT.temp.indexOf(jTempOf(a)) - JF_OPT.temp.indexOf(jTempOf(b)) || a.name.localeCompare(b.name));
+  const sinTemp = open.filter(l => !(l.jefe && l.jefe.sent) && !jPend(l) && !jTempOf(l)).length;
+  const espera = visible().filter(jPend).sort((a, b) => (jReq(a).at || 0) - (jReq(b).at || 0));
   const nov = visible().filter(l => l.jefe && l.jefe.sent && jChanges(l).length);
-  return { nuevos, sinTemp, nov };
+  return { nuevos, sinTemp, nov, espera };
 }
 function jefeSheet() {
   ui.jt = ui.jt || 'nuevos'; ui.jd = ui.jd || {}; ui.jsel = ui.jsel || null; ui.jq = ui.jq || {};
-  const { nuevos, sinTemp, nov } = jLists(), vend = jVend();
+  const { nuevos, sinTemp, nov, espera } = jLists();
   if (!ui.jsel) ui.jsel = Object.fromEntries(nuevos.map(l => [l.name, true]));
   nuevos.forEach(l => { if (!ui.jd[l.name]) ui.jd[l.name] = jDraft(l); if (!(l.name in ui.jsel)) ui.jsel[l.name] = true; });
   const keep = $('#sheet .sbody') && ui.open === '#jefe' ? $('#sheet .sbody').scrollTop : 0; ui.open = '#jefe';
   const selN = nuevos.filter(l => ui.jsel[l.name]).length;
-  const opt = (k, cur, ph) => `<option value="">${ph || '—'}</option>` + JF_OPT[k].map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  const opt = (k, cur, ph) => `<option value="">${ph || '—'}</option>` + JOPT(k).map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
   const sel = (n, k, ph) => `<select class="in jin" data-jf="${esc(n)}" data-jk="${k}">${opt(k, ui.jd[n][k], ph)}</select>`;
   const txt = (n, k, ph, type) => `<input class="in jin" data-jf="${esc(n)}" data-jk="${k}" ${type ? 'type="' + type + '"' : ''} placeholder="${esc(ph || '')}" value="${esc(ui.jd[n][k] || '')}">`;
   const fld = (t, h) => `<label class="jl"><span>${t}</span>${h}</label>`;
@@ -1287,61 +1294,55 @@ function jefeSheet() {
       ${f.pago === 'Cooperativa' ? fld('Cooperativa', txt(n, 'coop', 'Nombre de la cooperativa')) : ''}
       ${f.pago === 'Financiación Diesa' ? fld('Presentada en Diesa', sel(n, 'pres')) + fld('Estado del crédito', sel(n, 'cred')) + fld('Si no se presentó, ¿por qué?', txt(n, 'porque')) : ''}
       ${fld('Último contacto', txt(n, 'ultimo', '', 'date'))}${fld('Origen', sel(n, 'origen'))}${fld('Cargado en Salesforce', sel(n, 'sf'))}
-      ${fld('Próximo paso', txt(n, 'paso', 'Ej.: pasar presupuesto'))}${fld('Fecha del próximo paso', txt(n, 'fecha', '', 'date'))}${fld('Nota', txt(n, 'nota', 'Opcional'))}
-      <div class="two" style="margin-top:10px"><button class="btn sec" data-jedit="">Listo</button><button class="btn sec" data-jya="${esc(n)}">Ya está en su tablero</button></div></div>`; };
-  const rowN = l => { const n = l.name, f = ui.jd[n], er = jCheck(f, vend).filter(e => !/vendedor/.test(e));
+      ${JOPT('estado').length ? fld('Estado', sel(n, 'estado', 'Como venga en la página')) : ''}${fld('Próximo paso', txt(n, 'paso', 'Ej.: pasar presupuesto'))}${fld('Fecha del próximo paso', txt(n, 'fecha', '', 'date'))}${fld('Nota', txt(n, 'nota', 'Opcional'))}
+      <div class="two" style="margin-top:10px"><button class="btn sec" data-jedit="">Listo</button><button class="btn sec" data-jya="${esc(n)}">Ya está en la página</button></div></div>`; };
+  const rowN = l => { const n = l.name, f = ui.jd[n], er = jCheck(f), rq = jReq(l), pe = rq && rq.st === 'err' ? rq.err || 'La compu no lo pudo cargar.' : '';
     return `<div class="jrow${ui.jedit === n ? ' open' : ''}"><div class="jtop"><label class="jck"><input type="checkbox" data-jsel="${esc(n)}" ${ui.jsel[n] ? 'checked' : ''}></label>
-      <span class="tx"><b>${esc(f.nombre || n)}</b><span>${f.temp ? `<i class="jdot" style="background:${JF_TC[f.temp]}"></i>${esc(f.temp)} · ` : ''}${esc(line(f))}</span>${er.length ? `<span class="jerr">${esc(er.join(', '))}</span>` : ''}</span>
+      <span class="tx"><b>${esc(f.nombre || n)}</b><span>${f.temp ? `<i class="jdot" style="background:${JF_TC[f.temp]}"></i>${esc(f.temp)} · ` : ''}${esc(line(f))}</span>${pe ? `<span class="jerr">La compu no lo pudo cargar: ${esc(pe)}</span>` : ''}${er.length ? `<span class="jerr">${esc(er.join(', '))}</span>` : ''}</span>
       <button class="chip btn" data-jedit="${ui.jedit === n ? '' : esc(n)}">${ui.jedit === n ? 'Cerrar' : 'Editar'}</button></div>${ui.jedit === n ? editor(n) : ''}</div>`; };
   const rowV = l => { const ch = jChanges(l), q = ui.jq[l.name] != null ? ui.jq[l.name] : jQuePaso(l);
     return `<div class="jrow"><div class="jtop"><span class="tx"><b>${esc(l.name)}</b><span>Mandado ${esc(rel(l.jefe.sent.at))}</span>${ch.map(c => `<span class="jch">${esc(c)}</span>`).join('')}</span><button class="chip btn" data-jok="${esc(l.name)}">Ya le avisé</button></div>
       ${fld('¿Qué pasó?', `<input class="in jin" data-jq="${esc(l.name)}" value="${esc(q)}" placeholder="Ej.: pidió cotización del Tera HL">`)}</div>`; };
   const tabN = `${nuevos.length ? `<div class="two" style="margin:4px 0 8px"><button class="chip btn" data-jall="1">Marcar todos</button><button class="chip btn" data-jall="0">Desmarcar todos</button></div><div class="card jlist">${nuevos.map(rowN).join('')}</div>` : `<p style="color:var(--mute)">No tenés clientes nuevos para mandar.</p>`}
     ${sinTemp ? `<p style="color:var(--mute);font-size:14px">${sinTemp} lead${sinTemp === 1 ? '' : 's'} abierto${sinTemp === 1 ? '' : 's'} sin temperatura. Para que aparezcan acá, marcá Caliente, Tibio o Frío en su ficha, o elegí qué columnas son calientes y tibias.</p>` : ''}
-    <button class="btn pri" data-jsend ${selN && vend ? '' : 'disabled'} style="margin-top:12px">${ic('send')} Enviar ${selN} a gerencia</button>
-    <p style="color:var(--mute);font-size:13.5px;margin-top:8px">Cada uno entra como «+ Cliente» en tu pestaña del tablero. Si lo mandás dos veces, le aparece repetido.</p>`;
+    <button class="btn pri" data-jsend ${selN ? '' : 'disabled'} style="margin-top:12px">${ic('send')} Mandar ${selN} a gerencia</button>
+    <p style="color:var(--mute);font-size:13.5px;margin-top:8px">Quedan en espera y tu compu los carga en la página de gerencia con «+ Cliente», cuando esté prendida con WhatsApp Web y FALVKOR abiertos. Si el nombre ya está en la página, no lo carga de nuevo.</p>
+    ${espera.length ? `<p class="lbl" style="margin-top:16px">En espera de tu compu (${espera.length})</p><div class="card jlist">${espera.map(l => `<div class="jrow"><div class="jtop"><span class="tx"><b>${esc(l.name)}</b><span>Mandado ${esc(rel(jReq(l).at))}${jReq(l).claim ? ' · la compu lo está cargando' : ''}</span></span><button class="chip btn" data-jcancel="${esc(l.name)}">No mandar</button></div></div>`).join('')}</div>` : ''}`;
   const tabV = `${nov.length ? `<div class="card jlist">${nov.map(rowV).join('')}</div>` : `<p style="color:var(--mute)">Nada cambió desde lo último que le mandaste.</p>`}
     <button class="btn pri" disabled style="margin-top:12px">${ic('send')} Enviar novedades</button>
-    <p style="color:var(--mute);font-size:13.5px;margin-top:8px">${JF_NOVEDADES ? '' : 'Todavía no se pueden mandar: el tablero de tu jefe no tiene dónde recibir novedades y le aparecerían como clientes repetidos. Cuando lo agregue, este botón se prende. Mientras, acá ves qué cambió.'}</p>`;
-  openSheet(sheetHead('Resumen para gerencia', 'Van a tu pestaña del tablero «Clientes pendientes». Revisá y corregí antes de mandar.') + `
-    <div class="card jvend" style="margin-top:12px"><div class="jtop"><span class="tx"><b>${vend ? esc(vend) : 'Elegí tu nombre'}</b><span>Vendedor en el formulario de tu jefe</span></span>${vend ? `<button class="chip btn" data-jvp>${ui.jvp ? 'Cerrar' : 'Cambiar'}</button>` : ''}</div>
-    ${!vend || ui.jvp ? `<div class="pick" style="margin-top:10px">${pick('jvend', JF_VEND.map(v => [v, v]), vend)}</div>` : ''}</div>
+    <p style="color:var(--mute);font-size:13.5px;margin-top:8px">${JF_NOVEDADES ? '' : 'Todavía no se pueden mandar: la página de gerencia no tiene dónde recibir novedades y aparecerían como clientes repetidos. Mientras, acá ves qué cambió.'}</p>`;
+  openSheet(sheetHead('Resumen para gerencia', 'Tu compu los carga en la página de gerencia, con tu código. Revisá y corregí antes de mandar.') + `
     <div class="seg two-seg" style="margin-top:14px"><button class="${ui.jt === 'nuevos' ? 'on none' : ''}" data-jtab="nuevos">Nuevos (${nuevos.length})</button><button class="${ui.jt === 'nov' ? 'on none' : ''}" data-jtab="nov">Novedades (${nov.length})</button></div>
     <div style="margin-top:12px">${ui.jt === 'nov' ? tabV : tabN}</div></div>`, 1);
   if (keep) requestAnimationFrame(() => { const b = $('#sheet .sbody'); if (b) b.scrollTop = keep; });
 }
 const jWait = ms => new Promise(r => setTimeout(r, ms));
-async function jSend() {
+function jSend() {
   if (ui.jbusy) return;
-  const vend = jVend(), list = jLists().nuevos.filter(l => ui.jsel[l.name]);
+  const list = jLists().nuevos.filter(l => ui.jsel[l.name]);
   if (!list.length) return;
-  const bad = list.map(l => [l, jCheck(ui.jd[l.name] || jDraft(l), vend)]).filter(x => x[1].length);
+  const bad = list.map(l => [l, jCheck(ui.jd[l.name] || jDraft(l))]).filter(x => x[1].length);
   if (bad.length) { ui.jedit = bad[0][0].name; jefeSheet(); toast('Corregí ' + bad[0][0].name + ': ' + bad[0][1][0]); return; }
-  ui.jbusy = true; let ok = 0, fail = [];
-  for (const l of list) {
-    const f = ui.jd[l.name] || jDraft(l);
-    const btn = $('#sheet [data-jsend]'); if (btn) btn.textContent = `Enviando ${ok + fail.length + 1} de ${list.length}…`;
-    try {
-      await fetch(JF_URL, { method: 'POST', mode: 'no-cors', body: jBody(f, vend) });
-      ok++;
-      touch(l.name, x => { const j = Object.assign({}, x.jefe || {}), c = jClean(f); JF_KEEP.forEach(k => { if (c[k]) j[k] = c[k]; else delete j[k]; }); j.sent = { at: Date.now(), snap: jSnap(f), vend }; j.at = Date.now(); x.jefe = j; });
-      delete ui.jd[l.name]; delete ui.jsel[l.name];
-    } catch (e) { fail.push(l.name); }
-    await jWait(600);
-  }
+  ui.jbusy = true; const now = Date.now();
+  list.forEach(l => {
+    const f = ui.jd[l.name] || jDraft(l), c = jClean(f), send = {};
+    ['nombre', 'modelo', 'temp', 'pago', 'banco', 'carta', 'coop', 'pres', 'cred', 'porque', 'ultimo', 'origen', 'sf', 'estado', 'paso', 'fecha', 'nota'].forEach(k => { const v = norm(c[k]); if (v) send[k] = v; });
+    touch(l.name, x => { const j = Object.assign({}, x.jefe || {}); JF_KEEP.forEach(k => { if (c[k]) j[k] = c[k]; else delete j[k]; }); j.req = { st: 'pend', at: now, f: send, snap: jSnap(f) }; j.at = now; x.jefe = j; });
+    delete ui.jd[l.name]; delete ui.jsel[l.name];
+  });
   ui.jbusy = false; ui.jedit = null;
   jefeSheet();
-  toast(fail.length ? `Mandé ${ok}. Sin internet para: ${fail.slice(0, 3).join(', ')}${fail.length > 3 ? '…' : ''}` : `Listo: ${ok} mandado${ok === 1 ? '' : 's'}. Fijate en el tablero de tu jefe que hayan entrado.`);
+  toast(`${list.length} en espera: tu compu los carga en la página de gerencia con FALVKOR abierto`);
 }
 function jefeClick(d) {
   if ('jefeopen' in d) { ui.jvp = false; ui.jsel = null; ui.jd = {}; ui.jedit = null; ui.jt = 'nuevos'; jefeSheet(); return true; }
-  if (d.jvend) { ls.set(jvKey(), d.jvend); ui.jvp = false; jefeSheet(); return true; }
+  if (d.jcancel) { touch(d.jcancel, x => { const j = Object.assign({}, x.jefe || {}); delete j.req; j.at = Date.now(); x.jefe = j; }, 'Listo: no se manda'); jefeSheet(); return true; }
   if ('jvp' in d) { ui.jvp = !ui.jvp; jefeSheet(); return true; }
   if (d.jtab) { ui.jt = d.jtab; ui.jedit = null; jefeSheet(); return true; }
   if ('jedit' in d) { ui.jedit = d.jedit || null; jefeSheet(); return true; }
   if (d.jall) { jLists().nuevos.forEach(l => { ui.jsel[l.name] = d.jall === '1'; }); jefeSheet(); return true; }
   if ('jsend' in d) { jSend(); return true; }
-  if (d.jya) { const f = ui.jd[d.jya]; if (!f) return true; touch(d.jya, x => { const j = Object.assign({}, x.jefe || {}); j.sent = { at: Date.now(), snap: jSnap(f), vend: jVend(), manual: true }; j.at = Date.now(); x.jefe = j; }, 'Listo, no se lo mando'); delete ui.jd[d.jya]; delete ui.jsel[d.jya]; ui.jedit = null; jefeSheet(); return true; }
+  if (d.jya) { const f = ui.jd[d.jya]; if (!f) return true; touch(d.jya, x => { const j = Object.assign({}, x.jefe || {}); delete j.req; j.sent = { at: Date.now(), snap: jSnap(f), vend: '', manual: true }; j.at = Date.now(); x.jefe = j; }, 'Listo, no se lo mando'); delete ui.jd[d.jya]; delete ui.jsel[d.jya]; ui.jedit = null; jefeSheet(); return true; }
   if (d.jok) { const l = S.leads[d.jok]; if (!l) return true; const f = jDraft(l); touch(d.jok, x => { const j = Object.assign({}, x.jefe || {}); j.sent = Object.assign({}, j.sent, { snap: jSnap(f), closed: x.outcome ? x.outcome.status : '' }); x.jefe = j; }); delete ui.jq[d.jok]; jefeSheet(); return true; }
   if (d.junsent) { touch(d.junsent, x => { const j = Object.assign({}, x.jefe || {}); delete j.sent; j.at = Date.now(); x.jefe = j; }, 'Listo: está de nuevo en Nuevos'); return true; }
   if (d.settemp) { touch(ui.open, l => { const j = Object.assign({}, l.jefe || {}); if (d.settemp === 'none') delete j.temp; else j.temp = d.settemp; j.at = Date.now(); if (Object.keys(j).some(k => k !== 'at' && j[k])) l.jefe = j; else delete l.jefe; }); return true; }
@@ -1350,15 +1351,15 @@ function jefeClick(d) {
 function jefeInput(t) {
   if (t.dataset.jf && ui.jd && ui.jd[t.dataset.jf]) { ui.jd[t.dataset.jf][t.dataset.jk] = t.value; if (t.tagName === 'SELECT' && (t.dataset.jk === 'pago' || t.dataset.jk === 'temp' || t.dataset.jk === 'modelo')) jefeSheet(); return true; }
   if (t.dataset.jq != null && ui.jq) { ui.jq[t.dataset.jq] = t.value; return true; }
-  if (t.dataset.jsel != null && ui.jsel) { ui.jsel[t.dataset.jsel] = t.checked; const b = $('#sheet [data-jsend]'), n = Object.values(ui.jsel).filter(Boolean).length; if (b) { b.innerHTML = `${ic('send')} Enviar ${n} a gerencia`; b.disabled = !n || !jVend(); } return true; }
+  if (t.dataset.jsel != null && ui.jsel) { ui.jsel[t.dataset.jsel] = t.checked; const b = $('#sheet [data-jsend]'), n = Object.values(ui.jsel).filter(Boolean).length; if (b) { b.innerHTML = `${ic('send')} Mandar ${n} a gerencia`; b.disabled = !n; } return true; }
   return false;
 }
 function jefeFicha(l) {
   if (l.outcome && !(l.jefe && l.jefe.sent)) return '';
-  const s = l.jefe && l.jefe.sent, ch = s ? jChanges(l) : [];
+  const s = l.jefe && l.jefe.sent, ch = s ? jChanges(l) : [], rq = jReq(l);
   return `<p class="lbl">Para tu jefe</p>${l.outcome ? '' : `<div class="pick">${pick('settemp', [['Caliente', 'Caliente', JF_TC.Caliente], ['Tibio', 'Tibio', JF_TC.Tibio], ['Frío', 'Frío', JF_TC['Frío']], ['none', 'Sin marcar']], (l.jefe && l.jefe.temp) || 'none')}</div>`}
-    <p style="color:var(--mute);font-size:13.5px;margin:8px 0 0">${s ? (s.manual ? 'Marcado como ya cargado en su tablero' : 'Mandado al tablero ' + esc(rel(s.at))) + (ch.length ? ' · cambió: ' + esc(ch.join(', ')) : '') : 'Todavía no está en el tablero de tu jefe.'}</p>
-    ${s ? `<button class="chip btn" data-junsent="${esc(l.name)}" style="margin-top:8px">No le llegó: ponerlo de nuevo en Nuevos</button>` : ''}
+    <p style="color:var(--mute);font-size:13.5px;margin:8px 0 0">${s ? (s.manual ? 'Marcado como ya cargado en la página' : 'Cargado en la página de gerencia ' + esc(rel(s.at))) + (ch.length ? ' · cambió: ' + esc(ch.join(', ')) : '') : rq && rq.st === 'pend' ? 'En espera: tu compu lo carga en la página de gerencia.' : rq && rq.st === 'err' ? 'La compu no lo pudo cargar: ' + esc(rq.err || 'sin detalle') + ' Corregilo en «Resumen para gerencia» y mandalo de nuevo.' : 'Todavía no está en la página de gerencia.'}</p>
+    ${s ? `<button class="chip btn" data-junsent="${esc(l.name)}" style="margin-top:8px">No está en la página: ponerlo de nuevo en Nuevos</button>` : ''}
     <button class="btn sec" data-jefeopen style="margin-top:10px">${ic('send')} Resumen para gerencia</button>`;
 }
 
